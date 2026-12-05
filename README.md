@@ -13,7 +13,7 @@ In industrial manufacturing environments, continuous rotating machinery (specifi
 
 ## System Architecture: Three-Stage Node Architecture
 
-![Stage Architecture](docs/images/stage_architecture.jpg)
+![System Architecture](docs/images/system_architecture_v2.png)
 
 ### Architecture Breakdown & Data Flow
 
@@ -111,7 +111,7 @@ iot-motor-monitoring/
 │   ├── inject_fault.py        # CLI fault injection tool for live demos
 │   └── requirements.txt       # Python client dependencies
 └── docs/                      # Architectural Decision Records & diagrams
-    ├── images/                # stage_architecture.jpg & system diagrams
+    ├── images/                # system_architecture_v2.png & system diagrams
     ├── adr/decisions.md       # ADR-001 through ADR-004
     └── agents/project.md      # Domain glossary and agent configurations
 ```
