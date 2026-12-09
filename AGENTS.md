@@ -25,7 +25,7 @@ Read these documents before making architectural or thesis-related changes:
 * **Language Rule:**
   * All UI text, code comments, docstrings, API contracts, architecture diagrams, and thesis prose **MUST be in English**.
   * Converse/explain to the user in **Vietnamese** when the user prompts in Vietnamese.
-* **UI Palette Rule:** Crisp white surfaces (`bg-slate-50`, `bg-white`), Blue (`#2563eb` / `blue-600`), and Amber (`#d97706` / `amber-600`) accents. **No dark themes** on the normal SCADA dashboard. (`EmergencyPage.tsx` uses a red/amber alert theme on interlock trip).
+* **UI Palette Rule:** Crisp white surfaces (`bg-slate-50`, `bg-white`), Blue (`#2563eb` / `blue-600`), Amber (`#d97706` / `amber-600`) warnings, and Critical Rose/Red (`#dc2626` / `rose-600`) alarms. **No dark themes** on the SCADA dashboard. Follows ANSI/ISA-101 inline alarm presentation (keep operator on main dashboard instead of redirecting to a full-screen blocker).
 * **React 19 Warning:** `frontend/package.json` uses **`react@^19.0.0`** and **`vite@^6.1.0`**. Avoid `@react-three/fiber` v8 peer dependency conflicts if building 3D visuals; prefer **vanilla `three` mounted to a `<canvas>` ref**.
 * **One-Command Launcher:** `start_all.bat` starts all 4 processes (AI Engine `:8000`, Backend `:3001`, Frontend `:5173`, Simulator).
 * **Do NOT auto-inject faults in `simulator/main.py`:** Faults must remain strictly CLI-triggered via `simulator/inject_fault.py`.
@@ -63,14 +63,14 @@ Read these documents before making architectural or thesis-related changes:
 
 ### D. Frontend SCADA Dashboard (`frontend/`)
 * `frontend/src/hooks/useWebSocket.ts`: Socket.IO client connecting to `http://localhost:3001` (`/ws`), keeps 40 points history, exposes `resetSystem()`.
-* `frontend/src/App.tsx`: Header status badges (including AI risk & latency), AI Early Warning banner, 4 KPI cards (including `Synchronous: 1800 RPM (60 Hz)`), live `MotorViewport`, 2 Recharts real-time line charts, `AIFeatureInspector`, CLI demo cheat-sheet. Auto-switches to `EmergencyPage` when `anomalyScore >= 0.85`.
+* `frontend/src/App.tsx`: Header status badges (including AI risk & latency), inline 2-tier SCADA Critical/Warning alarm banner with **`Acknowledge & Reset` / `Reset Fault`** control, 4 dynamic KPI cards (`normal` / `warning` / `critical` styling + `Synchronous: 1800 RPM (60 Hz)`), live `MotorViewport`, 2 Recharts real-time line charts, `AIFeatureInspector`, CLI demo cheat-sheet (keeps dashboard visible instead of redirecting to `EmergencyPage`).
 * `frontend/src/components/motor/`: Live interactive motor visualization modules:
-  * `MotorViewport.tsx`: Card wrapper with **`3D Model | 2D Cutaway (Eco)`** view toggle, status pills (`LIVE TELEMETRY`, `BEARING ALERT`, `OVERCURRENT`, `SHAFT UNDER LOAD`, `INTERLOCK TRIPPED`), and live numeric overlay.
-  * `useMotorScene.ts`: Vanilla `three` (`0.187.0`, low-power WebGL, disabled shadow maps, DPR capped at `1.5`, auto-pauses when tab hidden or in 2D Eco mode) cutaway motor with coaxial 8-blade pitched cooling fan inside a solid rear guard torus & struts, rear/front bearings, terminal-box front nameplate (`1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`), rotor, and 3-phase U/V/W windings.
-  * `MotorCutaway2D.tsx`: Zero-GPU animated SVG cross-section schematic for battery-safe unplugged presentations.
-  * `mapTelemetry.ts`: Translates live telemetry (`rpm`, `temperature`, `current`, `vibration_x/y/z`, `anomalyScore`) into physical states (`shaftOmega`, `shake`, `housingColor`, `bearingAlert`, `windingGlow`, `overcurrent`, `loaded`, `tripped`).
+  * `MotorViewport.tsx`: Card wrapper with **`3D Model` | `2D Cutaway (Eco)`** view toggle, dynamic Critical/Warning frame border, component-level status pills (`CRITICAL FAULT ACTIVE`, `STATOR OVERHEAT`, `BEARING SHOCK ALERT`, `STATOR OVERCURRENT`, `CURRENT / SENSOR LOSS`, `ROTOR JAM / STALL`), and color-coded live numeric overlay.
+  * `useMotorScene.ts`: Vanilla `three` (`0.187.0`, low-power WebGL, disabled shadow maps, DPR capped at `1.5`, auto-pauses when tab hidden or in 2D Eco mode) cutaway motor with coaxial 8-blade pitched cooling fan inside a solid rear guard torus & struts, pulsing red/amber bearings, terminal-box front nameplate (`1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`), rotor, and 3-phase U/V/W windings that flash red on overcurrent or go dark slate on phase/sensor loss.
+  * `MotorCutaway2D.tsx`: Zero-GPU animated SVG cross-section schematic reacting identically to bearing shockwaves, thermal housing colors, overcurrent leads/coils, and speed drops.
+  * `mapTelemetry.ts`: Translates live telemetry (`rpm`, `temperature`, `current`, `vibration_x/y/z`, `anomalyScore`) into physical states (`shaftOmega`, `shake`, `housingColor`, `thermalState`, `bearingState`, `currentState`, `rpmState`, `criticalAlarm`, `warningAlarm`) without freezing shaft rotation or vibration shake on high anomaly scores.
 * `frontend/src/components/AIFeatureInspector.tsx`: 3-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts`).
-* `frontend/src/components/EmergencyPage.tsx`: Full-screen red emergency interlock view displaying AI root cause, telemetry snapshot, and `ACKNOWLEDGE & RESET SYSTEM` button.
+* `frontend/src/components/EmergencyPage.tsx`: Legacy full-screen red page (retained on disk but no longer triggered in `App.tsx` per ISA-101 inline alarm UX).
 
 ---
 
@@ -107,6 +107,6 @@ Read these documents before making architectural or thesis-related changes:
 ## 5. Current Git / Workspace State Notes
 * Last confirmed push on `main`: `99f35b2` (plus user commits `637285c`, `a1ddff7`).
 * Currently in working tree:
-  * `docs/images/system_architecture_v2.png` was deleted/renamed locally by user to `docs/images/kien truc du an.png` (untracked) — note `README.md` line 16 currently references `docs/images/system_architecture_v2.png` (which exists on `origin/main`). Check with user before committing/deleting either image.
+* `docs/images/kien truc du an.png` is tracked in git (`0befb5d`) and linked in `README.md` using percent-encoded spacing (`docs/images/kien%20truc%20du%20an.png`) for GitHub CommonMark rendering.
   * `PROJECT_EXPLANATION.txt` deleted in working tree.
   * `docs/thesis_writing_guidelines.md` created and untracked.
