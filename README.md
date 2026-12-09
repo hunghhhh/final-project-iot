@@ -13,7 +13,7 @@ In industrial manufacturing environments, continuous rotating machinery (specifi
 
 ## System Architecture: Three-Stage Node Architecture
 
-![System Architecture](docs/images/system_architecture_v2.png)
+![System Architecture](docs/images/kien truc du an.png)
 
 ### Architecture Breakdown & Data Flow
 
