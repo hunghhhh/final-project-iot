@@ -16,12 +16,14 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
   const fanRef = useRef<SVGGElement>(null);
   const rotorBarsRef = useRef<SVGGElement>(null);
   const shakeGroupRef = useRef<SVGGElement>(null);
+  const leadFlowRefs = useRef<Array<SVGLineElement | null>>([]);
 
   useEffect(() => {
     let raf = 0;
     let lastTime = performance.now();
     let fanAngleDeg = 0;
     let barOffset = 0;
+    let flowOffset = 0;
     let elapsed = 0;
 
     const animate = (now: number) => {
@@ -31,10 +33,12 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
       elapsed += dt;
 
       const v = visualRef.current;
-      // Rotate fan & scroll squirrel-cage bars proportionally to shaft angular velocity
-      const degDelta = (v.shaftOmega * 180) / Math.PI * dt;
+      // Rotate fan & scroll squirrel-cage bars with stall stutter on overload RPM drop
+      const stutter = v.rotorStutter ? 1 + 0.65 * Math.sin(elapsed * 26) : 1;
+      const degDelta = ((v.shaftOmega * stutter * 180) / Math.PI) * dt;
       fanAngleDeg = (fanAngleDeg + degDelta) % 360;
-      barOffset = (barOffset + v.shaftOmega * 4.2 * dt) % 20;
+      barOffset = (barOffset + v.shaftOmega * stutter * 4.2 * dt) % 20;
+      flowOffset = (flowOffset - v.currentFlowSpeed * 28 * dt) % 16;
 
       if (fanRef.current) {
         fanRef.current.setAttribute('transform', `rotate(${fanAngleDeg.toFixed(1)} ${FAN_CX} ${FAN_CY})`);
@@ -47,6 +51,11 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
         const dx = Math.sin(elapsed * 43) * amp * 0.4;
         const dy = Math.sin(elapsed * 51) * amp;
         shakeGroupRef.current.setAttribute('transform', `translate(${dx.toFixed(2)}, ${dy.toFixed(2)})`);
+      }
+      for (const flowLine of leadFlowRefs.current) {
+        if (flowLine) {
+          flowLine.setAttribute('stroke-dashoffset', flowOffset.toFixed(2));
+        }
       }
     };
 
@@ -123,23 +132,53 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
           <text x="445" y="78" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="bold">
             U / V / W
           </text>
-          {/* Phase wires */}
-          <line x1="418" y1="22" x2="418" y2="52" stroke={phaseLeadColor('#2563eb')} strokeWidth="5" strokeLinecap="round" />
-          <line x1="445" y1="22" x2="445" y2="52" stroke={phaseLeadColor('#d97706')} strokeWidth="5" strokeLinecap="round" />
-          <line x1="472" y1="22" x2="472" y2="52" stroke={phaseLeadColor('#0f766e')} strokeWidth="5" strokeLinecap="round" />
-          {/* Electrical fault status badge above terminal box */}
+          {/* Phase wires with animated electric pulse dashes */}
+          {[
+            { x: 418, base: '#2563eb' },
+            { x: 445, base: '#d97706' },
+            { x: 472, base: '#0f766e' },
+          ].map((lead, idx) => (
+            <g key={lead.x}>
+              <line
+                x1={lead.x}
+                y1="14"
+                x2={lead.x}
+                y2="54"
+                stroke={visual.overcurrent ? '#ea580c' : visual.phaseLoss ? '#64748b' : lead.base}
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+              {hasTelemetry && !visual.phaseLoss ? (
+                <line
+                  ref={(el) => {
+                    leadFlowRefs.current[idx] = el;
+                  }}
+                  x1={lead.x}
+                  y1="14"
+                  x2={lead.x}
+                  y2="54"
+                  stroke={visual.overcurrent ? '#fde047' : '#f8fafc'}
+                  strokeWidth="3"
+                  strokeDasharray="5 11"
+                  strokeLinecap="round"
+                  opacity={visual.overcurrent ? 1 : 0.85}
+                />
+              ) : null}
+            </g>
+          ))}
+          {/* Electrical fault status badge placed beside terminal box so phase leads stay unobstructed */}
           {visual.overcurrent ? (
             <g>
-              <rect x="392" y="10" width="106" height="22" rx="11" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.8" />
-              <text x="445" y="25" textAnchor="middle" fill="#b91c1c" fontSize="9.5" fontWeight="bold">
-                OVERCURRENT
+              <rect x="505" y="58" width="112" height="22" rx="11" fill="#fef08a" stroke="#dc2626" strokeWidth="1.8" />
+              <text x="561" y="73" textAnchor="middle" fill="#991b1b" fontSize="9.5" fontWeight="bold">
+                SURGE: {visual.current.toFixed(1)} A
               </text>
             </g>
           ) : visual.phaseLoss ? (
             <g>
-              <rect x="376" y="10" width="138" height="22" rx="11" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.8" />
-              <text x="445" y="25" textAnchor="middle" fill="#b91c1c" fontSize="9.5" fontWeight="bold">
-                SENSOR / POWER LOSS
+              <rect x="505" y="58" width="96" height="22" rx="11" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.8" />
+              <text x="553" y="73" textAnchor="middle" fill="#b91c1c" fontSize="9.5" fontWeight="bold">
+                LOSS: 0.0 A
               </text>
             </g>
           ) : null}
@@ -176,10 +215,10 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
               width="20"
               height="36"
               rx="8"
-              fill={phaseLeadColor(coil.color)}
+              fill={visual.overcurrent ? '#facc15' : phaseLeadColor(coil.color)}
               opacity={windingOpacity}
-              stroke="#1e293b"
-              strokeWidth="1.2"
+              stroke={visual.overcurrent ? '#dc2626' : '#1e293b'}
+              strokeWidth={visual.overcurrent ? 2 : 1.2}
             />
           ))}
 
@@ -257,8 +296,8 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
               <g key={idx} transform={`rotate(${idx * 45} ${FAN_CX} ${FAN_CY})`}>
                 <path
                   d={`M${FAN_CX - 4} ${FAN_CY - 17} L${FAN_CX + 5} ${FAN_CY - 49} L${FAN_CX + 15} ${FAN_CY - 46} L${FAN_CX + 4} ${FAN_CY - 16} Z`}
-                  fill="#2563eb"
-                  stroke="#1e3a8a"
+                  fill={idx % 4 === 0 ? '#f59e0b' : '#2563eb'}
+                  stroke={idx % 4 === 0 ? '#b45309' : '#1e3a8a'}
                   strokeWidth="1.3"
                 />
               </g>

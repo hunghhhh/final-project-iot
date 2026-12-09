@@ -59,6 +59,7 @@ export function useMotorScene(
 
     const clock = new THREE.Clock();
     let shaftAngle = 0;
+    let currentPhase = 0;
     let raf = 0;
 
     const resize = () => {
@@ -81,8 +82,10 @@ export function useMotorScene(
       const visual = mapTelemetry(packetRef.current);
       const elapsed = clock.elapsedTime;
 
-      shaftAngle += visual.shaftOmega * dt;
+      const stutter = visual.rotorStutter ? 1 + 0.65 * Math.sin(elapsed * 26) : 1;
+      shaftAngle += visual.shaftOmega * stutter * dt;
       motor.rotor.rotation.x = shaftAngle;
+      currentPhase = (currentPhase + visual.currentFlowSpeed * dt) % 1000;
 
       motor.root.position.set(
         Math.sin(elapsed * 41) * visual.shake * 0.35,
@@ -108,19 +111,43 @@ export function useMotorScene(
         motor.bearingMat.emissiveIntensity = 0;
       }
 
-      motor.phaseMats.forEach((material, idx) => {
+      const pulsePhaseHex = [0x60a5fa, 0xfbbf24, 0x2dd4bf];
+      for (const pulse of motor.currentPulses) {
+        if (visual.phaseLoss || visual.currentFlowSpeed <= 0) {
+          pulse.mesh.visible = false;
+          continue;
+        }
+        pulse.mesh.visible = true;
+        const progress = (currentPhase + pulse.offset + pulse.phaseIndex / 3) % 1;
+        pulse.mesh.position.y = 1.88 - progress * 0.50;
         if (visual.overcurrent) {
-          material.color.setHex(0xdc2626);
-          material.emissive.setHex(0xdc2626);
-          material.emissiveIntensity = 0.55 + 0.35 * Math.abs(Math.sin(elapsed * 12));
+          pulse.mat.color.setHex(progress < 0.5 ? 0xfde047 : 0xffffff);
+          const scale = 1.35 + 0.25 * Math.abs(Math.sin(elapsed * 18 + pulse.phaseIndex));
+          pulse.mesh.scale.setScalar(scale);
+        } else {
+          pulse.mat.color.setHex(pulsePhaseHex[pulse.phaseIndex]);
+          pulse.mesh.scale.setScalar(1);
+        }
+      }
+
+      motor.phaseMats.forEach((material, idx) => {
+        const wave = 0.5 + 0.5 * Math.sin(currentPhase * Math.PI * 2 - (idx * Math.PI * 2) / 3);
+        if (visual.overcurrent) {
+          // High-contrast electric arc gold pops sharply against red overheated stator housing
+          material.color.setHex(0xfde047);
+          material.emissive.setHex(0xf59e0b);
+          material.emissiveIntensity = 0.75 + 0.6 * wave;
+          motor.phaseCoils[idx]?.scale.setScalar(1 + 0.07 * wave);
         } else if (visual.phaseLoss) {
           material.color.setHex(0x475569);
           material.emissive.setHex(0x000000);
           material.emissiveIntensity = 0;
+          motor.phaseCoils[idx]?.scale.setScalar(1);
         } else {
           material.color.setHex(PHASE_COLORS[idx]);
           material.emissive.setHex(PHASE_COLORS[idx]);
-          material.emissiveIntensity = visual.windingGlow;
+          material.emissiveIntensity = 0.14 + visual.windingGlow * (0.45 + 0.75 * wave);
+          motor.phaseCoils[idx]?.scale.setScalar(1);
         }
       });
 
@@ -166,6 +193,13 @@ export function useMotorScene(
   }, [containerRef, packetRef, enabled]);
 }
 
+interface CurrentPulseBead {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  phaseIndex: number;
+  offset: number;
+}
+
 interface MotorRig {
   root: THREE.Group;
   rotor: THREE.Group;
@@ -175,6 +209,8 @@ interface MotorRig {
   endBellMat: THREE.MeshStandardMaterial;
   bearingMat: THREE.MeshStandardMaterial;
   phaseMats: THREE.MeshStandardMaterial[];
+  phaseCoils: THREE.Mesh[];
+  currentPulses: CurrentPulseBead[];
 }
 
 function buildMotor(disposables: Array<{ dispose: () => void }>): MotorRig {
@@ -271,18 +307,32 @@ function buildMotor(disposables: Array<{ dispose: () => void }>): MotorRig {
       }),
   );
 
-  const coilGeo = new THREE.TorusGeometry(0.78, 0.055, 8, 28, Math.PI * 1.2);
+  const coilGeo = new THREE.TorusGeometry(0.78, 0.052, 10, 32);
+  const coilXs = [-0.52, 0, 0.52];
+  const phaseCoils: THREE.Mesh[] = [];
+  const glandGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.56, 12);
+  const beadGeo = new THREE.SphereGeometry(0.072, 12, 12);
+  const currentPulses: CurrentPulseBead[] = [];
+
   phaseMats.forEach((material, index) => {
     const coil = new THREE.Mesh(coilGeo, material);
     coil.rotation.y = Math.PI / 2;
-    const pivot = new THREE.Group();
-    pivot.rotation.x = (index * Math.PI * 2) / 3;
-    pivot.add(coil);
-    housing.add(pivot);
+    coil.position.x = coilXs[index];
+    housing.add(coil);
+    phaseCoils.push(coil);
 
-    const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.16, 10), material);
-    gland.position.set(-0.34 + index * 0.2, 1.42, 0);
+    const cableX = -0.35 + index * 0.2;
+    const gland = new THREE.Mesh(glandGeo, material);
+    gland.position.set(cableX, 1.62, 0);
     housing.add(gland);
+
+    for (const offset of [0, 0.5]) {
+      const mat = new THREE.MeshBasicMaterial({ color: PHASE_COLORS[index] });
+      const mesh = new THREE.Mesh(beadGeo, mat);
+      mesh.position.set(cableX, 1.88, 0);
+      housing.add(mesh);
+      currentPulses.push({ mesh, mat, phaseIndex: index, offset });
+    }
   });
 
   const nameplateTexture = makeNameplateTexture();
@@ -353,12 +403,19 @@ function buildMotor(disposables: Array<{ dispose: () => void }>): MotorRig {
     metalness: 0.2,
     roughness: 0.35,
   });
+  const indexBladeMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.2,
+    metalness: 0.2,
+    roughness: 0.32,
+  });
   for (let index = 0; index < 8; index += 1) {
     const angle = (index / 8) * Math.PI * 2;
     const bladePivot = new THREE.Group();
     bladePivot.rotation.x = angle;
 
-    const blade = new THREE.Mesh(bladeGeo, bladeMat);
+    const blade = new THREE.Mesh(bladeGeo, index % 4 === 0 ? indexBladeMat : bladeMat);
     blade.position.y = 0.42;
     blade.rotation.y = 0.46;
     bladePivot.add(blade);
@@ -370,6 +427,10 @@ function buildMotor(disposables: Array<{ dispose: () => void }>): MotorRig {
   coupling.rotation.z = Math.PI / 2;
   coupling.position.x = 2.05;
   rotor.add(coupling);
+
+  const keyway = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.055, 0.055), indexBladeMat);
+  keyway.position.set(2.05, 0.29, 0);
+  rotor.add(keyway);
 
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 2.15), new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
@@ -389,7 +450,7 @@ function buildMotor(disposables: Array<{ dispose: () => void }>): MotorRig {
   shadow.position.y = -1.16;
   root.add(shadow);
 
-  return { root, rotor, shellMat, finMat, finTint, endBellMat, bearingMat, phaseMats };
+  return { root, rotor, shellMat, finMat, finTint, endBellMat, bearingMat, phaseMats, phaseCoils, currentPulses };
 }
 
 function cylinderAlongX(

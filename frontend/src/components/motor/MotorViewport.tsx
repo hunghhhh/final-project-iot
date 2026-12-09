@@ -142,8 +142,8 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
 
       <p className="mt-3 text-xs text-slate-500">
         {viewMode === '3d'
-          ? 'Drag to orbit the frame. Scroll to zoom. Switch to 2D Cutaway (Eco) for zero-GPU battery mode. Housing color follows stator temperature; bearings turn red above 2.8 mm/s.'
-          : '2D Cutaway (Eco): Zero-GPU schematic view showing internal stator windings, rotor bars, bearings, and coaxial fan in real time.'}
+          ? 'Drag to orbit, scroll to zoom. Live physics: U/V/W feeder pulses accelerate & blaze gold-white on current surge; fan drags/stutters on overload RPM drop; housing turns red on overheat; bearings flash red on shock.'
+          : '2D Cutaway (Eco): Zero-GPU schematic showing live animated U/V/W current flow, stator temperature, bearing shockwaves, and fan/shaft RPM.'}
       </p>
     </section>
   );

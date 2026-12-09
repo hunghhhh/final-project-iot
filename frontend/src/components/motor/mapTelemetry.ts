@@ -4,6 +4,7 @@ export type AlarmLevel = 'normal' | 'warning' | 'critical';
 
 export interface MotorVisualState {
   shaftOmega: number;
+  rotorStutter: boolean;
   shake: number;
   housingColor: string;
   thermalState: AlarmLevel;
@@ -12,6 +13,7 @@ export interface MotorVisualState {
   rpmState: AlarmLevel;
   bearingAlert: boolean;
   windingGlow: number;
+  currentFlowSpeed: number;
   overcurrent: boolean;
   phaseLoss: boolean;
   loaded: boolean;
@@ -25,7 +27,7 @@ export interface MotorVisualState {
 
 const HEALTHY_VIBRATION_MM_S = 1.4;
 const RATED_CURRENT_A = 15;
-const DISPLAY_SPEED = 0.04;
+const NOMINAL_OMEGA = 10.5;
 
 export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
   const metrics = packet?.metrics;
@@ -34,6 +36,7 @@ export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
   if (!hasMetrics || !metrics) {
     return {
       shaftOmega: 0,
+      rotorStutter: false,
       shake: 0,
       housingColor: '#cbd5e1',
       thermalState: 'normal',
@@ -42,6 +45,7 @@ export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
       rpmState: 'normal',
       bearingAlert: false,
       windingGlow: 0.12,
+      currentFlowSpeed: 0,
       overcurrent: false,
       phaseLoss: false,
       loaded: false,
@@ -94,17 +98,26 @@ export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
       rpmState === 'warning');
 
   const excessVibration = Math.min(Math.max(vibration - HEALTHY_VIBRATION_MM_S, 0), 6);
-  // Keep shaft speed & mechanical shake coupled to live telemetry so faults animate visibly
-  const shaftOmega = (rpm / 60) * Math.PI * 2 * DISPLAY_SPEED;
+  // Non-linear RPM mapping exaggerates overload bog-down (950 RPM renders ~6.8x slower than 1800 RPM)
+  const rpmNorm = Math.max(rpm, 0) / 1800;
+  const shaftOmega =
+    rpm >= 1720 ? rpmNorm * NOMINAL_OMEGA : Math.pow(rpmNorm, 3.0) * NOMINAL_OMEGA;
+  const rotorStutter = rpm < 1550 && rpm > 50;
   const shake = excessVibration * 0.018;
   const windingGlow = overcurrent
     ? 0.95
     : phaseLoss
     ? 0
     : 0.12 + Math.min(current / RATED_CURRENT_A, 1) * 0.28;
+  const currentFlowSpeed = phaseLoss
+    ? 0
+    : overcurrent
+    ? 2.8 + Math.min((current - 18.0) / 10.0, 2.2)
+    : 0.75 + (current / RATED_CURRENT_A) * 0.45;
 
   return {
     shaftOmega,
+    rotorStutter,
     shake,
     housingColor: temperatureToColor(temperature),
     thermalState,
@@ -113,6 +126,7 @@ export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
     rpmState,
     bearingAlert: bearingState !== 'normal',
     windingGlow,
+    currentFlowSpeed,
     overcurrent,
     phaseLoss,
     loaded: rpm < 1720 && current >= RATED_CURRENT_A,
