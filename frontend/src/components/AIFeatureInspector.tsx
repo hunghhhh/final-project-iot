@@ -8,6 +8,7 @@ import {
   Database,
   RefreshCw,
   Sliders,
+  WifiOff,
 } from 'lucide-react';
 import type { SensorPacket, AlertRecord } from '../types/iot';
 
@@ -20,7 +21,8 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
   const [loadingAlerts, setLoadingAlerts] = useState<boolean>(false);
 
-  const diag = packet?.aiDiagnostics;
+  const isAiOffline = packet !== null && packet.aiOnline === false;
+  const diag = isAiOffline ? undefined : packet?.aiDiagnostics;
   const features = diag?.features || [];
   const details = diag?.details || {};
 
@@ -66,8 +68,19 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
           </div>
         </div>
 
-        {/* Tabs & Model Badges */}
-        <div className="flex items-center gap-2">
+        {/* Tabs & AI Engine Status Badge */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isAiOffline ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-300 animate-pulse">
+              <WifiOff className="h-3 w-3" />
+              AI OFFLINE (:8000)
+            </span>
+          ) : diag ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <CheckCircle2 className="h-3 w-3" />
+              AI ONLINE ({diag.latencyMs}ms)
+            </span>
+          ) : null}
           <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-semibold text-slate-600">
             <button
               onClick={() => setActiveTab('features')}
@@ -199,6 +212,17 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                       </tr>
                     );
                   })
+                ) : isAiOffline ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 px-4 text-center font-sans">
+                      <div className="inline-flex items-center gap-2 text-rose-700 font-semibold text-xs bg-rose-50 border border-rose-200 rounded-xl px-4 py-2.5">
+                        <WifiOff className="h-4 w-4 shrink-0" />
+                        <span>
+                          AI Inference Engine Offline (http://127.0.0.1:8000) &mdash; CWRU StandardScaler Z-scores and feature vectors are unavailable while the FastAPI microservice is stopped.
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-400 font-sans">
@@ -236,8 +260,12 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
               <div className="mt-4 space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-slate-200/60 font-mono">
                   <span className="text-slate-500 font-sans">Raw Tree Decision Score:</span>
-                  <span className="font-bold text-slate-800">
-                    {details.iso_raw_score !== undefined ? details.iso_raw_score.toFixed(4) : '--'}
+                  <span className={`font-bold ${isAiOffline ? 'text-rose-600' : 'text-slate-800'}`}>
+                    {isAiOffline
+                      ? 'OFFLINE'
+                      : details.iso_raw_score !== undefined
+                      ? details.iso_raw_score.toFixed(4)
+                      : '--'}
                   </span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-200/60 font-mono">
@@ -246,8 +274,12 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-200/60 font-mono">
                   <span className="text-slate-500 font-sans">Normalized Risk Index:</span>
-                  <span className="font-bold text-blue-700">
-                    {details.iso_anomaly_score !== undefined ? `${(details.iso_anomaly_score * 100).toFixed(1)}%` : '--'}
+                  <span className={`font-bold ${isAiOffline ? 'text-rose-600' : 'text-blue-700'}`}>
+                    {isAiOffline
+                      ? 'OFFLINE'
+                      : details.iso_anomaly_score !== undefined
+                      ? `${(details.iso_anomaly_score * 100).toFixed(1)}%`
+                      : '--'}
                   </span>
                 </div>
               </div>
@@ -280,8 +312,12 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
               <div className="mt-4 space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-slate-200/60 font-mono">
                   <span className="text-slate-500 font-sans">Reconstruction MSE Error:</span>
-                  <span className="font-bold text-slate-800">
-                    {details.lstm_reconstruction_error !== undefined ? details.lstm_reconstruction_error.toFixed(4) : '--'}
+                  <span className={`font-bold ${isAiOffline ? 'text-rose-600' : 'text-slate-800'}`}>
+                    {isAiOffline
+                      ? 'OFFLINE'
+                      : details.lstm_reconstruction_error !== undefined
+                      ? details.lstm_reconstruction_error.toFixed(4)
+                      : '--'}
                   </span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-200/60 font-mono">
@@ -292,8 +328,12 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-200/60 font-mono">
                   <span className="text-slate-500 font-sans">Sequential Anomaly Score:</span>
-                  <span className="font-bold text-amber-700">
-                    {details.lstm_anomaly_score !== undefined ? `${(details.lstm_anomaly_score * 100).toFixed(1)}%` : '--'}
+                  <span className={`font-bold ${isAiOffline ? 'text-rose-600' : 'text-amber-700'}`}>
+                    {isAiOffline
+                      ? 'OFFLINE'
+                      : details.lstm_anomaly_score !== undefined
+                      ? `${(details.lstm_anomaly_score * 100).toFixed(1)}%`
+                      : '--'}
                   </span>
                 </div>
               </div>

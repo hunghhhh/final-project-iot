@@ -108,15 +108,6 @@ class MotorSimulator:
                 self.active_fault = None
                 self.drift_offset = 0.0
 
-        anomaly_score = 0.04
-        if fault_metadata:
-            if self.active_fault in ["critical", "spike"]:
-                anomaly_score = min(0.99, 0.92 + random.uniform(0.02, 0.07))
-            elif self.active_fault == "jam":
-                anomaly_score = min(0.95, 0.78 + random.uniform(0.05, 0.15))
-            else:
-                anomaly_score = min(0.88, 0.68 + random.uniform(0.05, 0.18))
-
         return {
             "deviceId": self.device_id,
             "timestamp": int(time.time() * 1000),
@@ -129,7 +120,6 @@ class MotorSimulator:
                 "rpm": round(max(0.0, rpm), 1),
             },
             "fault": fault_metadata,
-            "anomalyScore": round(anomaly_score, 3)
         }
 
 simulator_instance = MotorSimulator(DEVICE_ID)
@@ -177,8 +167,7 @@ def main():
             packet_count += 1
 
             m = packet["metrics"]
-            score = packet["anomalyScore"]
-            fault_tag = f" [ALERT: {packet['fault']['type'].upper()} | SCORE: {score}]" if packet.get("fault") else f" [SCORE: {score}]"
+            fault_tag = f" [FAULT INJECTED: {packet['fault']['type'].upper()}]" if packet.get("fault") else ""
             print(
                 f"[{packet_count:04d}] Temp: {m['temperature']:5.1f}C | "
                 f"Vib: X={m['vibration_x']:5.2f} Y={m['vibration_y']:5.2f} Z={m['vibration_z']:5.2f} | "

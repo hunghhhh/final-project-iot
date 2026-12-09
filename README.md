@@ -198,8 +198,10 @@ python inject_fault.py --type critical
 
 - [x] **6. Live 3-Phase Induction Motor Visualization & ISA-101 Inline SCADA Alarms:** Interactive `3D Model` (`three`) + zero-GPU `2D Cutaway (Eco)` SVG toggle with inline Critical/Warning banners, dynamic Red/Amber KPI cards, and real-time component-level fault visualization.
 
+- [x] **7. Strict AI Inference & Explicit `AI OFFLINE` Mode (`simulator/main.py`, `backend/src/index.ts`, `frontend/`):** Removed synthetic `anomalyScore` from Edge simulator; Gateway sets `aiOnline: false` with zero fallback when FastAPI (`:8000`) is offline, and Dashboard displays explicit `AI ENGINE OFFLINE (:8000)` banners and badges.
+
 ### Next Planned Enhancements & Fixes
-- [ ] **Technical Consistency & Audit Fixes:** Replace silent Simulator `anomalyScore` fallback with explicit `AI OFFLINE` state, and add per-fault-type Precision/Recall/F1 benchmarks.
+- [ ] **Technical Consistency & Audit Fixes:** Add per-fault-type Precision/Recall/F1 benchmarks across all CWRU and injected fault scenarios.
 - [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation, Multi-Motor Fleet Switcher (using the 3 seeded DB devices), and PDF Maintenance Work Order export.
 - [ ] **Cybersecurity Layer (`ADR-004`):** AI WAF middleware (Isolation Forest + TF-IDF/Logistic Regression logging to `SecurityEvent`) and WebSocket token/rate-limit protection.
 

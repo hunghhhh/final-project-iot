@@ -35,7 +35,7 @@ Read these documents before making architectural or thesis-related changes:
 ## 3. Current Implemented System State (Verified)
 
 ### A. Edge Simulator (`simulator/`)
-* `simulator/main.py`: Python 3.11 + `python-socketio`. Streams 6 metrics every `0.5s` (`2 Hz`) to `http://localhost:3001` (`/ws`, event `sensor:data`) calibrated to CWRU healthy baseline (`temperature=68.01`, `vibration_x=0.735`, `vibration_y=0.674`, `vibration_z=1.331`, `current=12.39`, `rpm=1796.9`). Listens for `simulator:trigger_fault` and `simulator:reset`.
+* `simulator/main.py`: Python 3.11 + `python-socketio`. Streams raw physical telemetry only (6 metrics + ground-truth `fault` metadata, **zero simulated `anomalyScore`**) every `0.5s` (`2 Hz`) to `http://localhost:3001` (`/ws`, event `sensor:data`) calibrated to CWRU healthy baseline (`temperature=68.01`, `vibration_x=0.735`, `vibration_y=0.674`, `vibration_z=1.331`, `current=12.39`, `rpm=1796.9`). Listens for `simulator:trigger_fault` and `simulator:reset`.
 * `simulator/inject_fault.py`: CLI tool (`--type spike|drift|jam|flatline|critical --duration 12`) emitting `simulator:fault_command`.
 
 ### B. AI Inference Engine (`ai-engine/`)
@@ -56,8 +56,8 @@ Read these documents before making architectural or thesis-related changes:
 ### C. Backend Gateway (`backend/`)
 * `backend/src/index.ts`: Node.js + TypeScript + Fastify + Socket.IO (`/ws`, port **`3001`**) + Prisma ORM (`prisma/schema.prisma` -> SQLite `prisma/dev.db`).
 * Note: Socket.IO attaches directly to `fastify.server` (do NOT wrap with `http.createServer(fastify.server)`, which previously broke HTTP `/api/*` routes).
-* On `sensor:data`: queries `POST http://127.0.0.1:8000/api/predict` (`250ms` timeout), stores `SensorReading`, persists `Alert` when `isAnomaly && anomalyScore >= 0.80` (rate-limited `1 / 3s`), broadcasts `dashboard:update`.
-* HTTP routes: `/health`, `/api/devices`, `/api/alerts` (latest 50 alerts), `/api/emergency/reset`.
+* On `sensor:data`: strips any client-supplied AI fields, queries `POST http://127.0.0.1:8000/api/predict` (`250ms` timeout), sets `packet.aiOnline = true` (with real `anomalyScore` + `aiDiagnostics`) or `packet.aiOnline = false` when unreachable (zero fallback score), stores `SensorReading`, persists `Alert` when `isAnomaly && anomalyScore >= 0.80` (rate-limited `1 / 3s`), and broadcasts `dashboard:update`.
+* HTTP routes: `/health` (probes AI `:8000` health and reports `aiOnline`), `/api/devices`, `/api/alerts` (latest 50 alerts), `/api/emergency/reset`.
 * On `system:reset_request` (WebSocket): calls `POST /api/reset` on AI Engine and emits `simulator:reset` + `system:reset`.
 * Seeded DB (`backend/src/seed.ts`): 3 devices (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`).
 
@@ -91,7 +91,7 @@ Read these documents before making architectural or thesis-related changes:
 ### Priority 2 — Audited Technical Gaps (Wait for User Confirmation Before Changing Remaining Items)
 1. **Hybrid Dataset Disclosure:** `vibration_x/y/z` come from real CWRU `.mat` accelerometer files, whereas `temperature`, `current`, and `rpm` in `extract_full_cwru.py` are physically correlated synthetic values (CWRU lacks thermal/current sensors). Must be stated transparently in thesis Ch. 5/6.
 2. **RPM Baseline Alignment (Partially Fixed):** `frontend/src/App.tsx` now displays **`Synchronous: 1800 RPM (60 Hz)`** and `useMotorScene.ts` nameplate reflects `1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`, matching Simulator & CWRU `StandardScaler` (`1796.9 / 1797 RPM`). Only legacy `ai-engine/training/train.py` still references `1450 RPM` (unused for runtime CWRU inference).
-3. **Simulator `anomalyScore` Fallback Risk:** `simulator/main.py` still computes a heuristic `anomaly_score`. Because `backend/src/index.ts` silently returns `null` if AI Engine (`:8000`) is offline or slower than `250ms` and still emits `packet`, the Web UI could display simulator-generated emergency alerts without real AI inference. Needs explicit `AI OFFLINE` handling if hardened.
+3. **Simulator `anomalyScore` Fallback Risk (`Fixed`):** Removed synthetic `anomalyScore` generation from `simulator/main.py`. `backend/src/index.ts` strips any client AI fields and explicitly emits `aiOnline: false` when `:8000` is offline/times out; `App.tsx` and `AIFeatureInspector.tsx` display explicit `AI ENGINE OFFLINE (:8000)` badges/banners while keeping physical sensor monitoring operational.
 4. **Hardware Interlock Scope:** Emergency shutdown is currently **software/UI + simulator reset only** (no physical PLC/relay hardware — documented as Future Work in Ch. 6/7).
 5. **Per-Fault-Type Evaluation Missing:** `benchmark.py` only computes binary (`Normal` vs aggregated `Faulty`) metrics; no separate Precision/Recall/F1 table exists yet per fault class (`inner_race_fault`, `outer_race_fault`, `spike`, `drift`, `jam`, `flatline`).
 

@@ -24,7 +24,9 @@ interface SensorPacket {
     type: "spike" | "drift" | "jam" | "flatline" | "critical";
     severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   };
-  anomalyScore?: number;  // Normalized [0.00, 1.00]
+  // Populated strictly by Stage 2 Gateway from Stage 2 AI Engine (:8000); Edge emits raw telemetry only
+  aiOnline?: boolean;
+  anomalyScore?: number;  // Normalized [0.00, 1.00], omitted when aiOnline === false
 }
 ```
 
@@ -42,13 +44,14 @@ interface SensorPacket {
   - `jam`: Rotor lock (Current > 20A, RPM collapses < 1000).
   - `critical`: Catastrophic multi-variate failure tripping automated safety interlocks.
 
-### 3.3 Automated Emergency Interlock (FR-03)
-- When `anomalyScore >= 0.85`, the frontend MUST immediately switch view from the Normal Dashboard to the `EmergencyPage`.
-- The Emergency View MUST display:
+### 3.3 ISA-101 Inline SCADA Alarms, AI Offline Handling & Reset (FR-03)
+- If the AI Engine (`:8000`) is unreachable, the Gateway MUST set `aiOnline = false` without synthesizing fallback scores, and the frontend MUST display explicit **`AI ENGINE OFFLINE (:8000)`** indicators while keeping raw waveforms, 3D/2D motor physics, and physical threshold alerts active.
+- When `anomalyScore >= 0.85` (or raw physical thresholds reach critical severity), the frontend MUST trigger an **ISA-101 Inline Critical Banner**, highlight faulted KPI cards in red, and animate affected 3D/2D motor components without navigating away from the live SCADA dashboard.
+- The inline alarm banner MUST display:
   - Root cause diagnostics explaining multi-variate threshold breaches.
-  - Snapshot of sensor values at the failure instant.
-  - An **Acknowledge & Reset System** control button.
-- Clicking Reset MUST emit `system:reset_request` over WebSocket, commanding the simulator to clear faults and returning the UI to normal operation.
+  - Live sensor readings and fault badges across cards and motor views.
+  - An **Acknowledge & Reset** control button.
+- Clicking Reset MUST emit `system:reset_request` over WebSocket, resetting the AI Engine sliding buffer, commanding the simulator to clear faults, and returning the UI to nominal state.
 
 ## 4. Verification & Testing Evidence
 - [x] End-to-end telemetry verified at 2 Hz streaming rate.

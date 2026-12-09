@@ -79,18 +79,17 @@ export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
   const rpmState: AlarmLevel =
     rpm < 1550 ? 'critical' : rpm < 1720 ? 'warning' : 'normal';
 
-  const score = packet?.anomalyScore ?? 0;
+  const aiAvailable = packet?.aiOnline !== false && typeof packet?.anomalyScore === 'number';
+  const score = aiAvailable ? (packet?.anomalyScore ?? 0) : 0;
   const criticalAlarm =
-    score >= 0.85 ||
-    packet?.aiDiagnostics?.severity === 'CRITICAL' ||
+    (aiAvailable && (score >= 0.85 || packet?.aiDiagnostics?.severity === 'CRITICAL')) ||
     thermalState === 'critical' ||
     bearingState === 'critical' ||
     currentState === 'critical' ||
     rpmState === 'critical';
   const warningAlarm =
     !criticalAlarm &&
-    (score >= 0.40 ||
-      Boolean(packet?.aiDiagnostics?.isAnomaly) ||
+    ((aiAvailable && (score >= 0.40 || Boolean(packet?.aiDiagnostics?.isAnomaly))) ||
       Boolean(packet?.fault?.injected) ||
       thermalState === 'warning' ||
       bearingState === 'warning' ||

@@ -45,6 +45,7 @@ interface SensorPacket {
   timestamp: number;
   metrics: SensorMetrics;
   fault?: InjectedFault;
+  aiOnline?: boolean;
   anomalyScore?: number;
   aiDiagnostics?: AIDiagnostics;
 }
@@ -67,6 +68,7 @@ const fastify = Fastify({ logger: false });
 
 const AI_ENGINE_URL = process.env.AI_ENGINE_URL || "http://127.0.0.1:8000";
 const lastAlertTime: Record<string, number> = {};
+let lastAiOfflineLog = 0;
 
 /**
  * Real-time HTTP Query to Python AI Inference Microservice (FastAPI Port 8000)
@@ -121,12 +123,26 @@ async function bootstrap() {
   });
 
   // Health check
-  fastify.get("/health", async () => ({
-    status: "ok",
-    service: "iot-motor-backend",
-    aiEngineUrl: AI_ENGINE_URL,
-    timestamp: new Date().toISOString(),
-  }));
+  fastify.get("/health", async () => {
+    let aiOnline = false;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 200);
+      const res = await fetch(`${AI_ENGINE_URL}/health`, { signal: controller.signal });
+      clearTimeout(timeout);
+      aiOnline = res.ok;
+    } catch {
+      aiOnline = false;
+    }
+
+    return {
+      status: "ok",
+      service: "iot-motor-backend",
+      aiEngineUrl: AI_ENGINE_URL,
+      aiOnline,
+      timestamp: new Date().toISOString(),
+    };
+  });
 
   // Device routes
   fastify.get("/api/devices", async () => {
@@ -162,9 +178,14 @@ async function bootstrap() {
     // 1. Telemetry stream from IoT Simulator
     socket.on("sensor:data", async (packet: SensorPacket) => {
       try {
+        // Strip any client-provided AI fields so scores originate strictly from the AI Engine
+        delete packet.anomalyScore;
+        delete packet.aiDiagnostics;
+
         // Query Real-Time AI Engine for actual Anomaly Score & Diagnostic Root Cause
         const aiResult = await queryAIEngine(packet);
         if (aiResult) {
+          packet.aiOnline = true;
           packet.anomalyScore = aiResult.anomalyScore;
           packet.aiDiagnostics = {
             isAnomaly: aiResult.isAnomaly,
@@ -196,6 +217,15 @@ async function bootstrap() {
                 `[AI-INTERLOCK] 🚨 CRITICAL FAULT DETECTED: Score=${(aiResult.anomalyScore * 100).toFixed(1)}% | ${aiResult.rootCause}`
               );
             }
+          }
+        } else {
+          packet.aiOnline = false;
+          const now = Date.now();
+          if (now - lastAiOfflineLog > 5000) {
+            lastAiOfflineLog = now;
+            console.warn(
+              `[GATEWAY] ⚠️ AI Engine (${AI_ENGINE_URL}) unreachable — streaming raw telemetry (aiOnline=false)`
+            );
           }
         }
 

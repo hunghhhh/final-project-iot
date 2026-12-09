@@ -24,6 +24,7 @@ import {
   Radio,
   Server,
   ShieldCheck,
+  WifiOff,
   Terminal,
   Info,
 } from 'lucide-react';
@@ -70,12 +71,15 @@ export default function App() {
     vibZ: packet.metrics.vibration_z,
     current: packet.metrics.current,
     rpm: packet.metrics.rpm,
-    score: (packet.anomalyScore ?? 0.05) * 100,
+    score: typeof packet.anomalyScore === 'number' ? packet.anomalyScore * 100 : 0,
   }));
 
   const metrics = latestPacket?.metrics;
   const fault = latestPacket?.fault;
-  const score = latestPacket?.anomalyScore ?? 0.04;
+  const hasPacket = latestPacket !== null;
+  const isAiOffline = hasPacket && latestPacket.aiOnline === false;
+  const isAiOnline = hasPacket && !isAiOffline && typeof latestPacket.anomalyScore === 'number';
+  const score = isAiOnline ? (latestPacket.anomalyScore ?? 0) : null;
   const visual = mapTelemetry(latestPacket);
 
   const isCritical = visual.criticalAlarm;
@@ -124,25 +128,65 @@ export default function App() {
             Port: 3001
           </div>
 
-          <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${
-              score >= 0.85
-                ? 'bg-rose-50 text-rose-700 border-rose-300 animate-pulse'
-                : score >= 0.40
-                ? 'bg-amber-50 text-amber-800 border-amber-300'
-                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            CWRU AI Risk: {(score * 100).toFixed(0)}%
-            {latestPacket?.aiDiagnostics?.latencyMs && (
-              <span className="text-[10px] opacity-75 font-normal">
-                ({latestPacket.aiDiagnostics.latencyMs}ms)
-              </span>
-            )}
-          </div>
+          {isAiOffline ? (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border bg-rose-50 text-rose-700 border-rose-300 animate-pulse">
+              <WifiOff className="h-3.5 w-3.5" />
+              AI ENGINE OFFLINE (:8000)
+            </div>
+          ) : !isAiOnline || score === null ? (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border bg-slate-100 text-slate-600 border-slate-200">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              AI ENGINE: STANDBY
+            </div>
+          ) : (
+            <div
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                score >= 0.85
+                  ? 'bg-rose-50 text-rose-700 border-rose-300 animate-pulse'
+                  : score >= 0.40
+                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              CWRU AI Risk: {(score * 100).toFixed(0)}%
+              {latestPacket?.aiDiagnostics?.latencyMs && (
+                <span className="text-[10px] opacity-75 font-normal">
+                  ({latestPacket.aiDiagnostics.latencyMs}ms)
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </header>
+
+      {/* ─── Explicit AI Engine Offline Banner (Zero Fake Fallback) ────────── */}
+      {isAiOffline && (
+        <div className="bg-amber-50 border border-amber-400 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="p-2.5 bg-amber-500 text-white rounded-xl shrink-0">
+              <WifiOff className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-bold text-amber-950 text-sm">
+                  AI INFERENCE ENGINE OFFLINE (PORT 8000 UNREACHABLE)
+                </h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 uppercase">
+                  RAW TELEMETRY ONLY
+                </span>
+              </div>
+              <p className="text-xs text-amber-800 mt-1">
+                FastAPI ML microservice (Isolation Forest + PyTorch LSTM) is disconnected. Real-time sensor waveforms, 3D/2D motor physics, and physical ISO/electrical threshold alerts remain active without ML anomaly scoring.
+              </p>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-xs font-bold text-amber-900">Port 8000 Disconnected</div>
+            <div className="text-[11px] text-amber-700">Start ai-engine to resume ML</div>
+          </div>
+        </div>
+      )}
 
       {/* ─── Inline 2-Tier SCADA Alarm Banner (Keeps 3D/2D & Trends Visible) ── */}
       {isCritical ? (
@@ -155,25 +199,33 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-extrabold text-rose-950 text-sm">
                   CRITICAL FAULT DETECTED:{' '}
-                  {(latestPacket?.aiDiagnostics?.faultType || fault?.type || 'MULTIVARIATE ANOMALY').toUpperCase()}
+                  {(latestPacket?.aiDiagnostics?.faultType || fault?.type || 'PHYSICAL THRESHOLD BREACH').toUpperCase()}
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white uppercase">
                   CRITICAL
                 </span>
                 <span className="text-xs font-bold text-rose-700">
-                  AI Risk: {(score * 100).toFixed(0)}%
+                  {isAiOnline && score !== null
+                    ? `AI Risk: ${(score * 100).toFixed(0)}%`
+                    : 'AI Offline · Physical Threshold Trigger'}
                 </span>
               </div>
               <p className="text-xs text-rose-800 mt-1 font-medium">
                 {latestPacket?.aiDiagnostics?.rootCause ||
-                  'Sensor readings breached critical operational thresholds.'}
+                  (isAiOffline
+                    ? 'AI Engine (:8000) is offline — critical alarm triggered by raw physical sensor threshold breach.'
+                    : 'Sensor readings breached critical operational thresholds.')}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
             <div className="text-right hidden md:block">
-              <div className="text-xs font-bold text-rose-900">Isolation Forest + LSTM</div>
-              <div className="text-[11px] text-rose-700">Trained on CWRU Benchmark</div>
+              <div className="text-xs font-bold text-rose-900">
+                {isAiOnline ? 'Isolation Forest + LSTM' : 'Physical ISO / Electrical Limits'}
+              </div>
+              <div className="text-[11px] text-rose-700">
+                {isAiOnline ? 'Trained on CWRU Benchmark' : 'AI Engine (:8000) Disconnected'}
+              </div>
             </div>
             <button
               type="button"
@@ -204,14 +256,18 @@ export default function App() {
               </div>
               <p className="text-xs text-amber-800 mt-1">
                 {latestPacket?.aiDiagnostics?.rootCause ||
-                  'Telemetry signals exhibiting mechanical stress. AI inference actively tracking deviation.'}
+                  'Telemetry signals exhibiting mechanical stress. Tracking deviation via raw threshold limits.'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
             <div className="text-right hidden md:block">
-              <div className="text-xs font-bold text-amber-900">Isolation Forest + LSTM</div>
-              <div className="text-[11px] text-amber-700">Trained on CWRU Benchmark</div>
+              <div className="text-xs font-bold text-amber-900">
+                {isAiOnline ? 'Isolation Forest + LSTM' : 'Physical Threshold Monitor'}
+              </div>
+              <div className="text-[11px] text-amber-700">
+                {isAiOnline ? 'Trained on CWRU Benchmark' : 'AI Engine (:8000) Disconnected'}
+              </div>
             </div>
             <button
               type="button"

@@ -22,7 +22,7 @@ Survey of open-source repositories (GitHub), academic publications (IEEE/NeurIPS
 
 | Component | Updated Current State | Remaining Gaps / Optional Upgrades |
 |---|---|---|
-| **AI Engine** | **DONE:** Standalone Python FastAPI (`:8000`) serving `isolation_forest.joblib` + `lstm_autoencoder.pt` + `scaler.joblib` trained on CWRU data | Remove silent fallback to simulator `anomalyScore` when AI Engine is offline/times out |
+| **AI Engine** | **DONE:** Standalone Python FastAPI (`:8000`) serving `isolation_forest.joblib` + `lstm_autoencoder.pt` + `scaler.joblib` trained on CWRU data; strict `aiOnline` status & explicit `AI OFFLINE` UI with zero simulator score fallback | Keep FastAPI inference latency `< 10 ms` under multi-motor load |
 | **Vibration Analysis** | Time-series RMS/Peak telemetry (mm/s) + Z-score feature breakdown in `AIFeatureInspector` | Optional Fast Fourier Transform (FFT) spectrum chart (`1x`, `2x` harmonics) + 1kHz edge simulation |
 | **Motor Visual Twin** | Real-time Recharts curves + numeric KPIs | **Pending (Advisor Request):** Live 3D (`three`) + 2D SVG Cutaway 3-phase motor view on SCADA UI |
 | **Incident Logging** | **DONE:** Saved in SQLite (`alerts` table) and viewable in Web UI `Alert History` tab (`GET /api/alerts`) | Optional PDF Maintenance Work Order export |

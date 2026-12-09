@@ -39,6 +39,7 @@ export interface SensorPacket {
   timestamp: number;
   metrics: SensorMetrics;
   fault?: InjectedFault | null;
+  aiOnline?: boolean;
   anomalyScore?: number;
   aiDiagnostics?: AIDiagnostics;
 }
