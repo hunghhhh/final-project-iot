@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useWebSocket } from './hooks/useWebSocket';
 import { EmergencyPage } from './components/EmergencyPage';
 import { AIFeatureInspector } from './components/AIFeatureInspector';
+import { MotorViewport } from './components/motor/MotorViewport';
 import {
   LineChart,
   Line,
@@ -254,9 +255,11 @@ export default function App() {
             </span>
             <span className="text-sm font-semibold text-slate-500">RPM</span>
           </div>
-          <div className="mt-2 text-xs text-slate-500">Synchronous: 1500 RPM</div>
+          <div className="mt-2 text-xs text-slate-500">Synchronous: 1800 RPM (60 Hz)</div>
         </div>
       </section>
+
+      <MotorViewport packet={latestPacket} connected={isConnected} />
 
       {/* ─── Real-time Charts: Clean White Surfaces ───────────────────────── */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">

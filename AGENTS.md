@@ -63,7 +63,12 @@ Read these documents before making architectural or thesis-related changes:
 
 ### D. Frontend SCADA Dashboard (`frontend/`)
 * `frontend/src/hooks/useWebSocket.ts`: Socket.IO client connecting to `http://localhost:3001` (`/ws`), keeps 40 points history, exposes `resetSystem()`.
-* `frontend/src/App.tsx`: Header status badges (including AI risk & latency), AI Early Warning banner, 4 KPI cards, 2 Recharts real-time line charts, `AIFeatureInspector`, CLI demo cheat-sheet. Auto-switches to `EmergencyPage` when `anomalyScore >= 0.85`.
+* `frontend/src/App.tsx`: Header status badges (including AI risk & latency), AI Early Warning banner, 4 KPI cards (including `Synchronous: 1800 RPM (60 Hz)`), live `MotorViewport`, 2 Recharts real-time line charts, `AIFeatureInspector`, CLI demo cheat-sheet. Auto-switches to `EmergencyPage` when `anomalyScore >= 0.85`.
+* `frontend/src/components/motor/`: Live interactive motor visualization modules:
+  * `MotorViewport.tsx`: Card wrapper with **`3D Model | 2D Cutaway (Eco)`** view toggle, status pills (`LIVE TELEMETRY`, `BEARING ALERT`, `OVERCURRENT`, `SHAFT UNDER LOAD`, `INTERLOCK TRIPPED`), and live numeric overlay.
+  * `useMotorScene.ts`: Vanilla `three` (`0.187.0`, low-power WebGL, disabled shadow maps, DPR capped at `1.5`, auto-pauses when tab hidden or in 2D Eco mode) cutaway motor with coaxial 8-blade pitched cooling fan inside a solid rear guard torus & struts, rear/front bearings, terminal-box front nameplate (`1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`), rotor, and 3-phase U/V/W windings.
+  * `MotorCutaway2D.tsx`: Zero-GPU animated SVG cross-section schematic for battery-safe unplugged presentations.
+  * `mapTelemetry.ts`: Translates live telemetry (`rpm`, `temperature`, `current`, `vibration_x/y/z`, `anomalyScore`) into physical states (`shaftOmega`, `shake`, `housingColor`, `bearingAlert`, `windingGlow`, `overcurrent`, `loaded`, `tripped`).
 * `frontend/src/components/AIFeatureInspector.tsx`: 3-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts`).
 * `frontend/src/components/EmergencyPage.tsx`: Full-screen red emergency interlock view displaying AI root cause, telemetry snapshot, and `ACKNOWLEDGE & RESET SYSTEM` button.
 
@@ -71,21 +76,21 @@ Read these documents before making architectural or thesis-related changes:
 
 ## 4. Technical Discussions, Audits & Pending Decisions (Carry-Over Context)
 
-### Priority 1 — Advisor Request: Live 3-Phase Induction Motor Visualization
+### Priority 1 — Advisor Request: Live 3-Phase Induction Motor Visualization (`Implemented`)
 * **Requirement:** The academic advisor requested adding a live visual **3-Phase Induction Motor** directly on the Web UI (`App.tsx`) so non-specialists can *see* the motor operating rather than only reading charts/numbers.
-* **Agreed Design Approach (not yet coded):**
-  * Embed on the **same page** (`http://localhost:5173`, NOT a separate browser tab) with a view toggle: **`3D Interactive (vanilla Three.js)` | `2D Cutaway (SVG)`**.
-  * **Bind live WebSocket telemetry (`latestPacket`):**
-    * Shaft & cooling fan rotation speed proportional to `rpm`.
+* **Implemented Design (`frontend/src/components/motor/`):**
+  * Embedded directly on the **same page** (`http://localhost:5173`) inside `MotorViewport.tsx` with a view toggle: **`3D Model` (vanilla Three.js)** | **`2D Cutaway (Eco)` (Zero-GPU SVG)**.
+  * **Live WebSocket telemetry (`latestPacket` via `mapTelemetry.ts`):**
+    * Shaft & coaxial cooling fan rotation speed proportional to `rpm`.
     * Mechanical vibration shake amplitude & red bearing highlight driven by `vibration_x/y/z` (e.g., `spike`).
-    * Stator housing / winding thermal gradient driven by `temperature` (cool blue $\rightarrow$ amber $\rightarrow$ hot red on `drift`).
+    * Stator housing / winding thermal gradient driven by `temperature` (`drift` -> warm/red).
     * Heavy stall + overcurrent indicator on `jam` (`rpm` drop, `current` surge).
     * Stopped shaft / tripped breaker state on `Emergency` (`anomalyScore >= 0.85`).
-  * **Laptop Battery Constraint:** Keep procedural geometry ultra-lightweight (no heavy `.glb` CAD downloads, disable expensive dynamic `ShadowMap`, cap `devicePixelRatio <= 1.5`, pause `requestAnimationFrame` when tab is hidden or in Emergency page, plus instant fallback to low-power `2D Cutaway` SVG).
+  * **Laptop Battery Protection:** Lightweight procedural geometry (`three` `powerPreference: 'low-power'`, no `.glb` assets, no dynamic `ShadowMap`, `devicePixelRatio <= 1.5`, pauses on `document.hidden`, unmounts WebGL cleanly when switched to `2D Cutaway (Eco)`).
 
-### Priority 2 — 5 Audited Technical Gaps (Wait for User Confirmation Before Changing)
+### Priority 2 — Audited Technical Gaps (Wait for User Confirmation Before Changing Remaining Items)
 1. **Hybrid Dataset Disclosure:** `vibration_x/y/z` come from real CWRU `.mat` accelerometer files, whereas `temperature`, `current`, and `rpm` in `extract_full_cwru.py` are physically correlated synthetic values (CWRU lacks thermal/current sensors). Must be stated transparently in thesis Ch. 5/6.
-2. **RPM Baseline Label Mismatch:** Simulator and CWRU `StandardScaler` use `~1796.9 / 1797 RPM` (60Hz baseline), while `frontend/src/App.tsx` line 257 still reads `Synchronous: 1500 RPM` and legacy `ai-engine/training/train.py` has `1450 RPM`.
+2. **RPM Baseline Alignment (Partially Fixed):** `frontend/src/App.tsx` now displays **`Synchronous: 1800 RPM (60 Hz)`** and `useMotorScene.ts` nameplate reflects `1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`, matching Simulator & CWRU `StandardScaler` (`1796.9 / 1797 RPM`). Only legacy `ai-engine/training/train.py` still references `1450 RPM` (unused for runtime CWRU inference).
 3. **Simulator `anomalyScore` Fallback Risk:** `simulator/main.py` still computes a heuristic `anomaly_score`. Because `backend/src/index.ts` silently returns `null` if AI Engine (`:8000`) is offline or slower than `250ms` and still emits `packet`, the Web UI could display simulator-generated emergency alerts without real AI inference. Needs explicit `AI OFFLINE` handling if hardened.
 4. **Hardware Interlock Scope:** Emergency shutdown is currently **software/UI + simulator reset only** (no physical PLC/relay hardware — documented as Future Work in Ch. 6/7).
 5. **Per-Fault-Type Evaluation Missing:** `benchmark.py` only computes binary (`Normal` vs aggregated `Faulty`) metrics; no separate Precision/Recall/F1 table exists yet per fault class (`inner_race_fault`, `outer_race_fault`, `spike`, `drift`, `jam`, `flatline`).
