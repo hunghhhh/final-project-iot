@@ -69,9 +69,27 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
     };
   }, []);
 
-  const bearingStroke = visual.bearingAlert ? '#dc2626' : '#64748b';
-  const bearingFill = visual.bearingAlert ? '#fecaca' : '#e2e8f0';
-  const windingOpacity = Math.min(0.45 + visual.windingGlow * 0.55, 1);
+  const bearingStroke =
+    visual.bearingState === 'critical'
+      ? '#dc2626'
+      : visual.bearingState === 'warning'
+      ? '#d97706'
+      : '#64748b';
+  const bearingFill =
+    visual.bearingState === 'critical'
+      ? '#fecaca'
+      : visual.bearingState === 'warning'
+      ? '#fef3c7'
+      : '#e2e8f0';
+  const windingOpacity = visual.overcurrent
+    ? 0.95
+    : visual.phaseLoss
+    ? 0.35
+    : Math.min(0.45 + visual.windingGlow * 0.55, 1);
+  const phaseLeadColor = (baseColor: string) =>
+    visual.overcurrent ? '#dc2626' : visual.phaseLoss ? '#64748b' : baseColor;
+  const levelColor = (level: MotorVisualState['thermalState'], normalColor: string) =>
+    level === 'critical' ? '#dc2626' : level === 'warning' ? '#d97706' : normalColor;
 
   return (
     <div className="h-full w-full flex items-center justify-center bg-slate-50 select-none">
@@ -106,15 +124,22 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
             U / V / W
           </text>
           {/* Phase wires */}
-          <line x1="418" y1="22" x2="418" y2="52" stroke="#2563eb" strokeWidth="5" strokeLinecap="round" />
-          <line x1="445" y1="22" x2="445" y2="52" stroke="#d97706" strokeWidth="5" strokeLinecap="round" />
-          <line x1="472" y1="22" x2="472" y2="52" stroke="#0f766e" strokeWidth="5" strokeLinecap="round" />
-          {/* Breaker / Interlock switch indicator */}
-          {visual.tripped ? (
+          <line x1="418" y1="22" x2="418" y2="52" stroke={phaseLeadColor('#2563eb')} strokeWidth="5" strokeLinecap="round" />
+          <line x1="445" y1="22" x2="445" y2="52" stroke={phaseLeadColor('#d97706')} strokeWidth="5" strokeLinecap="round" />
+          <line x1="472" y1="22" x2="472" y2="52" stroke={phaseLeadColor('#0f766e')} strokeWidth="5" strokeLinecap="round" />
+          {/* Electrical fault status badge above terminal box */}
+          {visual.overcurrent ? (
             <g>
-              <circle cx="445" cy="24" r="14" fill="#fee2e2" stroke="#dc2626" strokeWidth="2.5" />
-              <text x="445" y="28" textAnchor="middle" fill="#b91c1c" fontSize="10" fontWeight="bold">
-                OFF
+              <rect x="392" y="10" width="106" height="22" rx="11" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.8" />
+              <text x="445" y="25" textAnchor="middle" fill="#b91c1c" fontSize="9.5" fontWeight="bold">
+                OVERCURRENT
+              </text>
+            </g>
+          ) : visual.phaseLoss ? (
+            <g>
+              <rect x="376" y="10" width="138" height="22" rx="11" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.8" />
+              <text x="445" y="25" textAnchor="middle" fill="#b91c1c" fontSize="9.5" fontWeight="bold">
+                SENSOR / POWER LOSS
               </text>
             </g>
           ) : null}
@@ -151,7 +176,7 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
               width="20"
               height="36"
               rx="8"
-              fill={visual.overcurrent ? '#dc2626' : coil.color}
+              fill={phaseLeadColor(coil.color)}
               opacity={windingOpacity}
               stroke="#1e293b"
               strokeWidth="1.2"
@@ -200,12 +225,14 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
               />
               <circle cx={bx + 10} cy="195" r="4" fill={bearingStroke} />
               <circle cx={bx + 10} cy="235" r="4" fill={bearingStroke} />
-              {visual.bearingAlert && (
+              {visual.bearingState === 'critical' ? (
                 <>
                   <circle cx={bx + 10} cy="215" r="36" fill="none" stroke="#ef4444" strokeWidth="2" strokeDasharray="4 4" />
                   <circle cx={bx + 10} cy="215" r="46" fill="none" stroke="#f87171" strokeWidth="1.5" strokeDasharray="3 5" />
                 </>
-              )}
+              ) : visual.bearingState === 'warning' ? (
+                <circle cx={bx + 10} cy="215" r="36" fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4 4" />
+              ) : null}
             </g>
           ))}
 
@@ -246,29 +273,33 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
           {/* Cooling Fan */}
           <line x1={FAN_CX - 26} y1="142" x2="105" y2="95" stroke="#64748b" strokeDasharray="3 3" />
           <text x="100" y="88" textAnchor="end">Cooling Fan</text>
-          <text x="100" y="102" textAnchor="end" fontSize="10" fill="#2563eb">
+          <text x="100" y="102" textAnchor="end" fontSize="10" fill={levelColor(visual.rpmState, '#2563eb')}>
             {hasTelemetry ? `${visual.rpm.toFixed(0)} RPM` : '----'}
           </text>
 
           {/* Rear Bearing */}
           <line x1="260" y1="186" x2="215" y2="75" stroke="#64748b" strokeDasharray="3 3" />
           <text x="210" y="68" textAnchor="end">Rear Bearing</text>
-          <text x="210" y="82" textAnchor="end" fontSize="10" fill={visual.bearingAlert ? '#dc2626' : '#475569'}>
+          <text x="210" y="82" textAnchor="end" fontSize="10" fill={levelColor(visual.bearingState, '#475569')}>
             {hasTelemetry ? `${visual.vibration.toFixed(2)} mm/s` : '--.--'}
           </text>
 
           {/* Stator Windings */}
           <line x1="574" y1="122" x2="660" y2="75" stroke="#64748b" strokeDasharray="3 3" />
           <text x="666" y="68" textAnchor="start">Stator Windings</text>
-          <text x="666" y="82" textAnchor="start" fontSize="10" fill={visual.temperature > 85 ? '#dc2626' : '#d97706'}>
+          <text x="666" y="82" textAnchor="start" fontSize="10" fill={levelColor(visual.thermalState, '#475569')}>
             {hasTelemetry ? `${visual.temperature.toFixed(1)} °C` : '--.-'}
           </text>
 
           {/* Drive Shaft */}
           <line x1="700" y1="215" x2="755" y2="215" stroke="#64748b" strokeDasharray="3 3" />
           <text x="760" y="211" textAnchor="start">Drive Shaft</text>
-          <text x="760" y="225" textAnchor="start" fontSize="10" fill="#475569">
-            {visual.tripped ? 'TRIPPED' : '60 Hz Nominal'}
+          <text x="760" y="225" textAnchor="start" fontSize="10" fill={levelColor(visual.rpmState, '#475569')}>
+            {visual.rpmState === 'critical'
+              ? 'ROTOR JAM / STALL'
+              : visual.rpmState === 'warning'
+              ? 'SPEED DROP'
+              : '60 Hz Nominal'}
           </text>
 
           {/* Rotor Cage Label */}

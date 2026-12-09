@@ -94,19 +94,35 @@ export function useMotorScene(
       motor.finMat.color.copy(motor.shellMat.color).lerp(motor.finTint, 0.28);
       motor.endBellMat.color.copy(motor.shellMat.color).multiplyScalar(0.9);
 
-      if (visual.bearingAlert) {
-        motor.bearingMat.color.set('#dc2626');
-        motor.bearingMat.emissive.set('#991b1b');
-        motor.bearingMat.emissiveIntensity = 0.55;
+      if (visual.bearingState === 'critical') {
+        motor.bearingMat.color.set('#ef4444');
+        motor.bearingMat.emissive.set('#dc2626');
+        motor.bearingMat.emissiveIntensity = 0.5 + 0.4 * Math.abs(Math.sin(elapsed * 14));
+      } else if (visual.bearingState === 'warning') {
+        motor.bearingMat.color.set('#f59e0b');
+        motor.bearingMat.emissive.set('#b45309');
+        motor.bearingMat.emissiveIntensity = 0.38;
       } else {
         motor.bearingMat.color.set('#e2e8f0');
         motor.bearingMat.emissive.set('#000000');
         motor.bearingMat.emissiveIntensity = 0;
       }
 
-      for (const material of motor.phaseMats) {
-        material.emissiveIntensity = visual.windingGlow;
-      }
+      motor.phaseMats.forEach((material, idx) => {
+        if (visual.overcurrent) {
+          material.color.setHex(0xdc2626);
+          material.emissive.setHex(0xdc2626);
+          material.emissiveIntensity = 0.55 + 0.35 * Math.abs(Math.sin(elapsed * 12));
+        } else if (visual.phaseLoss) {
+          material.color.setHex(0x475569);
+          material.emissive.setHex(0x000000);
+          material.emissiveIntensity = 0;
+        } else {
+          material.color.setHex(PHASE_COLORS[idx]);
+          material.emissive.setHex(PHASE_COLORS[idx]);
+          material.emissiveIntensity = visual.windingGlow;
+        }
+      });
 
       controls.update();
       renderer.render(scene, camera);

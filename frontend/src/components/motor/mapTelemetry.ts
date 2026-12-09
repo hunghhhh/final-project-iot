@@ -1,14 +1,22 @@
 import type { SensorPacket } from '../../types/iot';
 
+export type AlarmLevel = 'normal' | 'warning' | 'critical';
+
 export interface MotorVisualState {
   shaftOmega: number;
   shake: number;
   housingColor: string;
+  thermalState: AlarmLevel;
+  bearingState: AlarmLevel;
+  currentState: AlarmLevel;
+  rpmState: AlarmLevel;
   bearingAlert: boolean;
   windingGlow: number;
   overcurrent: boolean;
+  phaseLoss: boolean;
   loaded: boolean;
-  tripped: boolean;
+  criticalAlarm: boolean;
+  warningAlarm: boolean;
   rpm: number;
   temperature: number;
   current: number;
@@ -16,39 +24,100 @@ export interface MotorVisualState {
 }
 
 const HEALTHY_VIBRATION_MM_S = 1.4;
-const ISO_WARNING_MM_S = 2.8;
 const RATED_CURRENT_A = 15;
 const DISPLAY_SPEED = 0.04;
 
 export function mapTelemetry(packet: SensorPacket | null): MotorVisualState {
   const metrics = packet?.metrics;
-  const rpm = metrics?.rpm ?? 0;
-  const temperature = metrics?.temperature ?? 68;
-  const current = metrics?.current ?? 0;
-  const vibration = Math.max(
-    metrics?.vibration_x ?? 0,
-    metrics?.vibration_y ?? 0,
-    metrics?.vibration_z ?? 0,
-  );
-  const tripped = (packet?.anomalyScore ?? 0) >= 0.85;
-  const overcurrent = current > 18;
-  const loaded = rpm < 1600 && current > RATED_CURRENT_A && !tripped;
+  const hasMetrics = Boolean(metrics);
+
+  if (!hasMetrics || !metrics) {
+    return {
+      shaftOmega: 0,
+      shake: 0,
+      housingColor: '#cbd5e1',
+      thermalState: 'normal',
+      bearingState: 'normal',
+      currentState: 'normal',
+      rpmState: 'normal',
+      bearingAlert: false,
+      windingGlow: 0.12,
+      overcurrent: false,
+      phaseLoss: false,
+      loaded: false,
+      criticalAlarm: false,
+      warningAlarm: false,
+      rpm: 0,
+      temperature: 68,
+      current: 0,
+      vibration: 0,
+    };
+  }
+
+  const rpm = metrics.rpm;
+  const temperature = metrics.temperature;
+  const current = metrics.current;
+  const vibration = Math.max(metrics.vibration_x, metrics.vibration_y, metrics.vibration_z);
+
+  const phaseLoss = current < 2.0;
+  const overcurrent = current >= 18.0;
+
+  const thermalState: AlarmLevel =
+    temperature >= 78.0 ? 'critical' : temperature >= 71.0 ? 'warning' : 'normal';
+  const bearingState: AlarmLevel =
+    vibration >= 4.5 || (phaseLoss && vibration < 0.05)
+      ? 'critical'
+      : vibration >= 2.0
+      ? 'warning'
+      : 'normal';
+  const currentState: AlarmLevel =
+    overcurrent || phaseLoss ? 'critical' : current >= 15.0 ? 'warning' : 'normal';
+  const rpmState: AlarmLevel =
+    rpm < 1550 ? 'critical' : rpm < 1720 ? 'warning' : 'normal';
+
+  const score = packet?.anomalyScore ?? 0;
+  const criticalAlarm =
+    score >= 0.85 ||
+    packet?.aiDiagnostics?.severity === 'CRITICAL' ||
+    thermalState === 'critical' ||
+    bearingState === 'critical' ||
+    currentState === 'critical' ||
+    rpmState === 'critical';
+  const warningAlarm =
+    !criticalAlarm &&
+    (score >= 0.40 ||
+      Boolean(packet?.aiDiagnostics?.isAnomaly) ||
+      Boolean(packet?.fault?.injected) ||
+      thermalState === 'warning' ||
+      bearingState === 'warning' ||
+      currentState === 'warning' ||
+      rpmState === 'warning');
 
   const excessVibration = Math.min(Math.max(vibration - HEALTHY_VIBRATION_MM_S, 0), 6);
-  const shaftOmega = tripped ? 0 : (rpm / 60) * Math.PI * 2 * DISPLAY_SPEED;
+  // Keep shaft speed & mechanical shake coupled to live telemetry so faults animate visibly
+  const shaftOmega = (rpm / 60) * Math.PI * 2 * DISPLAY_SPEED;
+  const shake = excessVibration * 0.018;
   const windingGlow = overcurrent
     ? 0.95
+    : phaseLoss
+    ? 0
     : 0.12 + Math.min(current / RATED_CURRENT_A, 1) * 0.28;
 
   return {
     shaftOmega,
-    shake: tripped ? 0 : excessVibration * 0.012,
-    housingColor: tripped ? '#dc2626' : temperatureToColor(temperature),
-    bearingAlert: tripped || vibration > ISO_WARNING_MM_S,
+    shake,
+    housingColor: temperatureToColor(temperature),
+    thermalState,
+    bearingState,
+    currentState,
+    rpmState,
+    bearingAlert: bearingState !== 'normal',
     windingGlow,
     overcurrent,
-    loaded,
-    tripped,
+    phaseLoss,
+    loaded: rpm < 1720 && current >= RATED_CURRENT_A,
+    criticalAlarm,
+    warningAlarm,
     rpm,
     temperature,
     current,
@@ -60,10 +129,10 @@ function temperatureToColor(temperature: number): string {
   if (temperature <= 70) {
     return lerpHex('#cbd5e1', '#94a3b8', clamp((temperature - 55) / 15, 0, 1));
   }
-  if (temperature <= 85) {
-    return lerpHex('#64748b', '#d97706', (temperature - 70) / 15);
+  if (temperature <= 76) {
+    return lerpHex('#94a3b8', '#d97706', (temperature - 70) / 6);
   }
-  return lerpHex('#d97706', '#dc2626', clamp((temperature - 85) / 15, 0, 1));
+  return lerpHex('#d97706', '#dc2626', clamp((temperature - 76) / 6, 0, 1));
 }
 
 function lerpHex(from: string, to: string, t: number): string {

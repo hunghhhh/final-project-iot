@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { SensorPacket } from '../../types/iot';
-import { mapTelemetry } from './mapTelemetry';
+import { mapTelemetry, type AlarmLevel } from './mapTelemetry';
 import { useMotorScene } from './useMotorScene';
 import { MotorCutaway2D } from './MotorCutaway2D';
 
@@ -24,9 +24,25 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
 
   const visual = mapTelemetry(packet);
   const hasTelemetry = packet !== null;
+  const sectionFrame = visual.criticalAlarm
+    ? 'border-rose-500 ring-2 ring-rose-500/20'
+    : visual.warningAlarm
+    ? 'border-amber-400 ring-1 ring-amber-400/25'
+    : 'border-slate-200/80';
+  const viewportFrame = visual.criticalAlarm
+    ? 'border-rose-400'
+    : visual.warningAlarm
+    ? 'border-amber-300'
+    : 'border-slate-200';
+  const metricColor = (level: AlarmLevel) =>
+    level === 'critical'
+      ? 'text-rose-600 font-extrabold'
+      : level === 'warning'
+      ? 'text-amber-600 font-bold'
+      : 'font-semibold text-slate-900';
 
   return (
-    <section className="bg-white border border-slate-200/80 shadow-sm rounded-2xl p-5">
+    <section className={`bg-white border shadow-sm rounded-2xl p-5 transition-colors ${sectionFrame}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-4">
         <div>
           <h2 className="text-base font-bold text-slate-900">3-Phase Induction Motor</h2>
@@ -69,7 +85,7 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
         </div>
       </div>
 
-      <div className="relative h-[420px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+      <div className={`relative h-[420px] w-full overflow-hidden rounded-xl border bg-slate-50 ${viewportFrame}`}>
         {viewMode === '3d' ? (
           <div ref={containerRef} className="absolute inset-0" />
         ) : (
@@ -81,27 +97,44 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
             label={connected && hasTelemetry ? 'LIVE TELEMETRY' : 'WAITING FOR TELEMETRY'}
             tone={connected && hasTelemetry ? 'blue' : 'slate'}
           />
-          {visual.tripped && <StatusPill label="INTERLOCK TRIPPED" tone="red" />}
-          {visual.bearingAlert && !visual.tripped && <StatusPill label="BEARING ALERT" tone="red" />}
-          {visual.overcurrent && <StatusPill label="OVERCURRENT" tone="amber" />}
-          {visual.loaded && <StatusPill label="SHAFT UNDER LOAD" tone="amber" />}
+          {visual.criticalAlarm && <StatusPill label="CRITICAL FAULT ACTIVE" tone="red" />}
+          {visual.thermalState !== 'normal' && (
+            <StatusPill
+              label={visual.thermalState === 'critical' ? 'STATOR OVERHEAT' : 'TEMP ELEVATED'}
+              tone={visual.thermalState === 'critical' ? 'red' : 'amber'}
+            />
+          )}
+          {visual.bearingState !== 'normal' && (
+            <StatusPill
+              label={visual.bearingState === 'critical' ? 'BEARING SHOCK ALERT' : 'VIBRATION WARNING'}
+              tone={visual.bearingState === 'critical' ? 'red' : 'amber'}
+            />
+          )}
+          {visual.overcurrent && <StatusPill label="STATOR OVERCURRENT" tone="red" />}
+          {visual.phaseLoss && <StatusPill label="CURRENT / SENSOR LOSS" tone="red" />}
+          {visual.rpmState !== 'normal' && (
+            <StatusPill
+              label={visual.rpmState === 'critical' ? 'ROTOR JAM / STALL' : 'SHAFT UNDER LOAD'}
+              tone={visual.rpmState === 'critical' ? 'red' : 'amber'}
+            />
+          )}
         </div>
 
         <dl className="pointer-events-none absolute bottom-3 right-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white/90 px-3 py-2 text-[11px] text-slate-600 shadow-sm">
           <dt>Shaft</dt>
-          <dd className="text-right font-semibold text-slate-900">
+          <dd className={`text-right ${metricColor(visual.rpmState)}`}>
             {hasTelemetry ? `${visual.rpm.toFixed(0)} RPM` : '----'}
           </dd>
           <dt>Stator</dt>
-          <dd className="text-right font-semibold text-slate-900">
+          <dd className={`text-right ${metricColor(visual.thermalState)}`}>
             {hasTelemetry ? `${visual.temperature.toFixed(1)} °C` : '--.-'}
           </dd>
           <dt>Current</dt>
-          <dd className="text-right font-semibold text-slate-900">
+          <dd className={`text-right ${metricColor(visual.currentState)}`}>
             {hasTelemetry ? `${visual.current.toFixed(1)} A` : '--.-'}
           </dd>
           <dt>Vibration</dt>
-          <dd className="text-right font-semibold text-slate-900">
+          <dd className={`text-right ${metricColor(visual.bearingState)}`}>
             {hasTelemetry ? `${visual.vibration.toFixed(2)} mm/s` : '--.--'}
           </dd>
         </dl>

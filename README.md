@@ -13,7 +13,7 @@ In industrial manufacturing environments, continuous rotating machinery (specifi
 
 ## System Architecture: Three-Stage Node Architecture
 
-![System Architecture](docs/images/kien truc du an.png)
+![System Architecture](docs/images/kien%20truc%20du%20an.png)
 
 ### Architecture Breakdown & Data Flow
 
@@ -41,14 +41,13 @@ The system is organized into a formal **3-Stage Node Pipeline** representing an 
   * **Time-Series & Alert Storage:** Persists sensor readings (`SensorReading`) and critical alerts (`Alert`, rate-limited when `anomalyScore >= 0.80`) into **SQLite** (`prisma/dev.db`) via Prisma ORM.
   * **Push Alerts & Broadcast:** Immediately broadcasts enriched telemetry packets (`dashboard:update`) to Stage 3 and exposes `GET /api/alerts` for historical review.
 
-#### 3. Stage 3: Action Node (Response, SCADA Visualization & Safety Execution)
-* **Role & Responsibility:** Real-time operator SCADA interface, AI feature explainability, rule execution, and downstream emergency reset control.
-* **Implementation:** Built with **React 19**, **TypeScript**, **TailwindCSS v4**, **Recharts**, and **Lucide React** (`frontend/src/`).
+#### 3. Stage 3: Action Node (Response, SCADA Visualization & Inline Safety Control)
+* **Role & Responsibility:** Real-time operator SCADA interface, interactive 3D/2D motor state visualization, AI feature explainability, and inline alarm acknowledgement/reset control.
+* **Implementation:** Built with **React 19**, **TypeScript**, **Three.js**, **TailwindCSS v4**, **Recharts**, and **Lucide React** (`frontend/src/`).
 * **Mechanism:**
-  * **Live SCADA Monitoring:** Renders a clean industrial dashboard (White, Blue `#2563eb`, Amber `#d97706` palette) displaying 4 KPI metric cards, dual-axis real-time line charts, and an **AI Neural Pipeline & Feature Extraction Inspector** (`AIFeatureInspector.tsx`) showing live Z-scores, dual-model internals, and SQLite alert history.
-  * **Execute Rule & Automated Interlock:** Evaluates incoming `anomalyScore`. When `anomalyScore >= 0.85` (Critical Failure), the UI autonomously executes a software safety interlock rule, preempting the normal dashboard and redirecting to the **Emergency Interlock View** (`EmergencyPage.tsx`).
-  * **Perform Response Action:** Simulates a safety relay trip severing motor drive power, presents AI root-cause diagnostics, and displays telemetry snapshots at the failure instant.
-  * **Bidirectional Downlink Control:** Provides an operator **"Acknowledge & Reset System"** button. Triggering this emits `system:reset_request` back to Stage 2, which resets the AI 10-step sliding buffer (`POST /api/reset`) and commands Stage 1 (`simulator:reset`) to restore healthy baseline operation.
+  * **Live SCADA Monitoring & 3D/2D Motor Twin:** Renders an ISA-101 industrial dashboard (White, Blue `#2563eb`, Amber `#d97706`, Critical Rose `#dc2626` accents) featuring dynamic KPI metric cards, a live **3-Phase Induction Motor** view (`3D Model` Three.js cutaway + low-power `2D Cutaway (Eco)` SVG schematic), dual-axis real-time charts, and the **AI Neural Pipeline & Feature Extraction Inspector** (`AIFeatureInspector.tsx`).
+  * **ISA-101 Inline Alarm Presentation:** Keeps the dashboard, trends, and live motor model visible during anomalies instead of hijacking the screen. Warning/Critical states trigger a persistent 2-tier alarm banner at the top, tint affected KPI cards (`WARNING` Amber / `CRITICAL` Red), and highlight faulted motor components directly on both 3D and 2D models (pulsing red bearings on shock, thermal housing color gradient on overheat, glowing red coils on overcurrent, real-time RPM drop on jam).
+  * **Bidirectional Downlink Control:** Provides an inline **"Acknowledge & Reset"** / **"Reset Fault"** button directly on the alarm banner. Clicking it emits `system:reset_request` back to Stage 2, clearing the AI 10-step sliding buffer (`POST /api/reset`) and commanding Stage 1 (`simulator:reset`) to restore healthy baseline operation.
 
 ---
 
@@ -58,7 +57,7 @@ The system is organized into a formal **3-Stage Node Pipeline** representing an 
 |---|---|---|
 | **Stage 1 (Light Node)** | **Python 3.11**, `python-socketio` | Emulates edge microcontroller (2 Hz); models CWRU baseline + Gaussian noise and injects CLI faults. |
 | **Stage 2 (Sync Node)** | **Node.js**, **Fastify**, **Prisma ORM**, **Socket.IO**, **SQLite** | Ingestion gateway; handles bidirectional WebSocket routing, AI orchestration, and time-series/alert persistence. |
-| **Stage 3 (Action Node)** | **React 19**, **TypeScript**, **Vite**, **TailwindCSS v4**, **Recharts** | Operator SCADA UI; renders real-time waveforms, AI Feature Inspector (`Z-Score`), and automated emergency interlock page. |
+| **Stage 3 (Action Node)** | **React 19**, **TypeScript**, **Vite**, **Three.js**, **TailwindCSS v4**, **Recharts** | Operator SCADA UI; renders live 3D/2D induction motor visualization, dynamic KPI cards, real-time waveforms, AI Feature Inspector (`Z-Score`), and ISA-101 inline alarm banners. |
 | **AI Subsystem (Engine)** | **Python 3.11**, **FastAPI**, **Uvicorn**, `scikit-learn`, **PyTorch** | Multivariate anomaly scoring using Isolation Forest (transient spikes) and LSTM Autoencoder (10-step temporal drift). |
 | **Engineering Standards** | **GitHub Spec-Kit (SDD)**, **Matt Pocock Skills** | Spec-Driven Development via `.specify/constitution.md`, ADRs, and `AGENTS.md`. |
 
@@ -102,7 +101,7 @@ iot-motor-monitoring/
 │   └── training/              # train_cwru.py & benchmark.py suite
 ├── frontend/                  # Stage 3: Action Node (React 19 + Vite + TailwindCSS)
 │   └── src/
-│       ├── components/        # EmergencyPage.tsx, AIFeatureInspector.tsx
+│       ├── components/        # motor/ (MotorViewport, useMotorScene, MotorCutaway2D, mapTelemetry), AIFeatureInspector.tsx
 │       ├── hooks/             # useWebSocket.ts (bidirectional streaming & reset)
 │       ├── types/             # iot.ts (Data contracts)
 │       └── App.tsx            # Main SCADA operational dashboard
@@ -182,7 +181,7 @@ python inject_fault.py --type spike
 # Trigger gradual overheating drift
 python inject_fault.py --type drift
 
-# Trigger catastrophic multi-point failure (trips Emergency Interlock Page on UI)
+# Trigger catastrophic multi-point failure (highlights all KPI cards & 3D/2D motor components in Critical Red)
 python inject_fault.py --type critical
 ```
 
@@ -197,9 +196,10 @@ python inject_fault.py --type critical
 - [x] **4. Web Audit, AI Inspector & Alert History (`frontend/src/components/AIFeatureInspector.tsx`):** Added 6-channel Z-score Feature Vector table, Dual-Model State view, and SQLite Alert History tab (`GET /api/alerts`).
 - [x] **5. Quantitative Evaluation Benchmark (`docs/benchmark/BENCHMARK_REPORT.md`):** Generated Confusion Matrices, Latency tests, and F1 comparison (`IF F1=100%`, `LSTM F1=90.87%`).
 
+- [x] **6. Live 3-Phase Induction Motor Visualization & ISA-101 Inline SCADA Alarms:** Interactive `3D Model` (`three`) + zero-GPU `2D Cutaway (Eco)` SVG toggle with inline Critical/Warning banners, dynamic Red/Amber KPI cards, and real-time component-level fault visualization.
+
 ### Next Planned Enhancements & Fixes
-- [ ] **Live 3-Phase Induction Motor Visualization:** Interactive 3D (`three`) + low-power 2D SVG cutaway toggle embedded directly in the SCADA dashboard, driven by live WebSocket telemetry.
-- [ ] **Technical Consistency & Audit Fixes:** Align `App.tsx` RPM label (`1800 / 1797 RPM`), replace silent Simulator `anomalyScore` fallback with explicit `AI OFFLINE` state, and add per-fault-type Precision/Recall/F1 benchmarks.
+- [ ] **Technical Consistency & Audit Fixes:** Replace silent Simulator `anomalyScore` fallback with explicit `AI OFFLINE` state, and add per-fault-type Precision/Recall/F1 benchmarks.
 - [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation, Multi-Motor Fleet Switcher (using the 3 seeded DB devices), and PDF Maintenance Work Order export.
 - [ ] **Cybersecurity Layer (`ADR-004`):** AI WAF middleware (Isolation Forest + TF-IDF/Logistic Regression logging to `SecurityEvent`) and WebSocket token/rate-limit protection.
 
