@@ -45,8 +45,27 @@ interface SensorPacket {
   };
   fault?: {
     injected: boolean;     // true when Simulator injects a fault (Ground Truth)
-    type: "spike" | "drift" | "flatline" | "contextual";
+    type: "spike" | "drift" | "jam" | "flatline" | "critical";
     severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  };
+  anomalyScore?: number;   // Populated by AI Engine (or fallback heuristic in Simulator)
+  aiDiagnostics?: {
+    isAnomaly: boolean;
+    severity: "NORMAL" | "MEDIUM" | "HIGH" | "CRITICAL";
+    faultType?: string | null;
+    rootCause: string;
+    latencyMs: number;
+    features?: Array<{
+      name: string;
+      sensor: string;
+      unit: string;
+      raw: number;
+      mean: number;
+      std: number;
+      zScore: number;
+      status: "NOMINAL" | "WARNING" | "CRITICAL";
+    }>;
+    details?: Record<string, number>;
   };
 }
 ```
@@ -55,22 +74,22 @@ interface SensorPacket {
 
 ## AI Models
 
-| # | Model | Library | Input | Output | Task |
-|---|-------|---------|-------|--------|------|
-| 1 | Isolation Forest | scikit-learn | Sliding window of sensor metrics | Anomaly Score [0,1] | Detect spike / point outliers in sensor stream |
-| 2 | LSTM Autoencoder | TensorFlow/Keras | Time-series window (shape: [T, features]) | Reconstruction Error | Detect slow drift faults via learned normal patterns |
-| 3 | Isolation Forest (security) | scikit-learn | HTTP request metadata (IP, freq, size, UA) | Risk Score [0,1] | Detect DDoS / brute-force attack behavior |
-| 4 | TF-IDF + Logistic Regression | scikit-learn | Raw URL params & JSON body string | Binary label (safe/malicious) | Detect SQL Injection & XSS payloads in API requests |
+| # | Model | Library | Status | Input | Output | Task |
+|---|-------|---------|--------|-------|--------|------|
+| 1 | Isolation Forest | scikit-learn | Deployed (`:8000`) | Scaled current vector (`1x6`) | Normalized Anomaly Score `[0,1]` | Detect sudden point shocks (bearing cracks) |
+| 2 | LSTM Autoencoder | PyTorch | Deployed (`:8000`) | Sliding sequence (`10x6`) | Reconstruction MSE & Score `[0,1]` | Detect slow temporal drift & thermal wear |
+| 3 | Isolation Forest (security) | scikit-learn | Planned (`ADR-004`) | HTTP request metadata (IP, freq, size, UA) | Risk Score `[0,1]` | Detect DDoS / brute-force attack behavior |
+| 4 | TF-IDF + Logistic Regression | scikit-learn | Planned (`ADR-004`) | Raw URL params & JSON body string | Binary label (safe/malicious) | Detect SQL Injection & XSS payloads in API requests |
 
 ---
 
 ## Tech Stack Reference
 
-- **Frontend:** React 18 (TypeScript), TailwindCSS v4, Recharts, Socket.IO-client, Zustand, React Query
-- **Backend:** Node.js, Fastify, Prisma ORM, SQLite → PostgreSQL, Socket.IO
-- **AI Engine:** Python 3.11, FastAPI, scikit-learn, TensorFlow/Keras, Pandas, NumPy
-- **Simulator:** Python 3.11 — generates synthetic sensor data with configurable fault injection
-- **Deployment:** Docker Compose (4 containers: frontend, backend, ai-engine, simulator)
+- **Frontend:** React 19 (TypeScript), Vite, TailwindCSS v4, Recharts, Socket.IO-client, Lucide React
+- **Backend:** Node.js, TypeScript, Fastify (`:3001`), Prisma ORM (`@prisma/client` v5.22), SQLite (`dev.db` → PostgreSQL ready), Socket.IO (`/ws`)
+- **AI Engine:** Python 3.11, FastAPI + Uvicorn (`:8000`), scikit-learn, PyTorch, Pandas, NumPy, Joblib
+- **Simulator:** Python 3.11 + `python-socketio` — generates CWRU-calibrated sensor stream with CLI fault injection
+- **Launch & Docs:** Windows `start_all.bat`, `AGENTS.md`, `docs/thesis_writing_guidelines.md` (Docker Compose planned)
 
 ---
 

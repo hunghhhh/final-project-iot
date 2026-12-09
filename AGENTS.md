@@ -1,0 +1,107 @@
+# AGENTS.md — Workspace Guide & Project Handoff
+
+> **Primary Onboarding File for Coding Agents (GrokBuild / Codex / Cursor / Antigravity)**
+> Repository: `D:\IOT\iot-motor-monitoring` (`https://github.com/hunghhhh/final-project-iot`)
+> Thesis Title: *"Smart Predictive Maintenance System for Industrial Motors Using Machine Learning and Real-Time Telemetry"*
+
+---
+
+## 1. Mandatory Reading Order for New Agents
+
+Read these documents before making architectural or thesis-related changes:
+1. [`.specify/constitution.md`](.specify/constitution.md) — Core Spec-Driven Development rules, physical thresholds, and safety priorities.
+2. [`.specify/specs/001-core-telemetry-and-interlock.md`](.specify/specs/001-core-telemetry-and-interlock.md) — Core telemetry JSON contract & emergency interlock rules.
+3. [`docs/adr/decisions.md`](docs/adr/decisions.md) — Architectural Decision Records (`ADR-001` through `ADR-004`).
+4. [`docs/benchmark/BENCHMARK_REPORT.md`](docs/benchmark/BENCHMARK_REPORT.md) — Official CWRU evaluation results.
+5. [`docs/thesis_writing_guidelines.md`](docs/thesis_writing_guidelines.md) — **Required thesis structure (Industry-Oriented 7-Chapter Track)** and notes for writing the report.
+6. [`README.md`](README.md), [`docs/agents/project.md`](docs/agents/project.md), and [`docs/research_gap_analysis.md`](docs/research_gap_analysis.md).
+
+---
+
+## 2. Environment, Language & Coding Constraints
+
+* **OS & Shell:** Windows (`PowerShell 5.1`). **NEVER** use `&&` or `||` in shell commands — use `;` instead.
+* **Runtime Versions:** Python `3.11`, Node.js `v24`, TypeScript strict mode (`tsc -b` / `tsc --noEmit`).
+* **Language Rule:**
+  * All UI text, code comments, docstrings, API contracts, architecture diagrams, and thesis prose **MUST be in English**.
+  * Converse/explain to the user in **Vietnamese** when the user prompts in Vietnamese.
+* **UI Palette Rule:** Crisp white surfaces (`bg-slate-50`, `bg-white`), Blue (`#2563eb` / `blue-600`), and Amber (`#d97706` / `amber-600`) accents. **No dark themes** on the normal SCADA dashboard. (`EmergencyPage.tsx` uses a red/amber alert theme on interlock trip).
+* **React 19 Warning:** `frontend/package.json` uses **`react@^19.0.0`** and **`vite@^6.1.0`**. Avoid `@react-three/fiber` v8 peer dependency conflicts if building 3D visuals; prefer **vanilla `three` mounted to a `<canvas>` ref**.
+* **One-Command Launcher:** `start_all.bat` starts all 4 processes (AI Engine `:8000`, Backend `:3001`, Frontend `:5173`, Simulator).
+* **Do NOT auto-inject faults in `simulator/main.py`:** Faults must remain strictly CLI-triggered via `simulator/inject_fault.py`.
+
+---
+
+## 3. Current Implemented System State (Verified)
+
+### A. Edge Simulator (`simulator/`)
+* `simulator/main.py`: Python 3.11 + `python-socketio`. Streams 6 metrics every `0.5s` (`2 Hz`) to `http://localhost:3001` (`/ws`, event `sensor:data`) calibrated to CWRU healthy baseline (`temperature=68.01`, `vibration_x=0.735`, `vibration_y=0.674`, `vibration_z=1.331`, `current=12.39`, `rpm=1796.9`). Listens for `simulator:trigger_fault` and `simulator:reset`.
+* `simulator/inject_fault.py`: CLI tool (`--type spike|drift|jam|flatline|critical --duration 12`) emitting `simulator:fault_command`.
+
+### B. AI Inference Engine (`ai-engine/`)
+* **Dataset:** `ai-engine/data/` contains CWRU `.mat` files (`normal.mat` / 97.mat @ 1797 RPM, `inner_race_fault.mat` / 105.mat @ 1772 RPM, `outer_race_fault.mat` / 130.mat @ 1750 RPM) processed by `extract_full_cwru.py` into `cwru_full_dataset.csv` (`1,892` samples: `949` normal, `473` outer_race_fault, `470` inner_race_fault).
+* **Trained Models (`ai-engine/models/`):** Trained via `ai-engine/training/train_cwru.py`:
+  * `scaler.joblib` (`StandardScaler`)
+  * `isolation_forest.joblib` (`scikit-learn`, 150 trees — evaluates `1x6` current vector)
+  * `lstm_autoencoder.pt` (`PyTorch`, `seq_len=10`, `n_features=6`, `embedding_dim=16`, saved threshold `0.95665`)
+* **Inference API (`ai-engine/api/main.py`):** FastAPI + Uvicorn on port **`8000`**.
+  * `GET /health`
+  * `POST /api/predict` — maintains a 10-step `deque` per `deviceId`, computes Z-scores + Isolation Forest + LSTM MSE score, applies physical safety bounds (`max_vib > 4.5 mm/s -> >= 0.92`, `temperature > 85°C -> >= 0.90`), returns `anomalyScore`, `isAnomaly`, `severity`, `faultType`, `rootCause`, `latencyMs` (`< 10 ms`), `features` (6 Z-score items), and `details`.
+  * `POST /api/reset` — clears `device_buffers`.
+* **Benchmark (`ai-engine/training/benchmark.py` -> `docs/benchmark/BENCHMARK_REPORT.md`):**
+  * Evaluated on `1,133` CWRU test samples (`190` unseen Normal + `943` Faulty):
+  * Isolation Forest: `100.00%` Accuracy / Precision / Recall / F1 (`8.204 ms` avg latency).
+  * LSTM Autoencoder: `83.27%` Accuracy & Precision, `100.00%` Recall, `90.87%` F1 (`0.436 ms` avg latency).
+
+### C. Backend Gateway (`backend/`)
+* `backend/src/index.ts`: Node.js + TypeScript + Fastify + Socket.IO (`/ws`, port **`3001`**) + Prisma ORM (`prisma/schema.prisma` -> SQLite `prisma/dev.db`).
+* Note: Socket.IO attaches directly to `fastify.server` (do NOT wrap with `http.createServer(fastify.server)`, which previously broke HTTP `/api/*` routes).
+* On `sensor:data`: queries `POST http://127.0.0.1:8000/api/predict` (`250ms` timeout), stores `SensorReading`, persists `Alert` when `isAnomaly && anomalyScore >= 0.80` (rate-limited `1 / 3s`), broadcasts `dashboard:update`.
+* HTTP routes: `/health`, `/api/devices`, `/api/alerts` (latest 50 alerts), `/api/emergency/reset`.
+* On `system:reset_request` (WebSocket): calls `POST /api/reset` on AI Engine and emits `simulator:reset` + `system:reset`.
+* Seeded DB (`backend/src/seed.ts`): 3 devices (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`).
+
+### D. Frontend SCADA Dashboard (`frontend/`)
+* `frontend/src/hooks/useWebSocket.ts`: Socket.IO client connecting to `http://localhost:3001` (`/ws`), keeps 40 points history, exposes `resetSystem()`.
+* `frontend/src/App.tsx`: Header status badges (including AI risk & latency), AI Early Warning banner, 4 KPI cards, 2 Recharts real-time line charts, `AIFeatureInspector`, CLI demo cheat-sheet. Auto-switches to `EmergencyPage` when `anomalyScore >= 0.85`.
+* `frontend/src/components/AIFeatureInspector.tsx`: 3-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts`).
+* `frontend/src/components/EmergencyPage.tsx`: Full-screen red emergency interlock view displaying AI root cause, telemetry snapshot, and `ACKNOWLEDGE & RESET SYSTEM` button.
+
+---
+
+## 4. Technical Discussions, Audits & Pending Decisions (Carry-Over Context)
+
+### Priority 1 — Advisor Request: Live 3-Phase Induction Motor Visualization
+* **Requirement:** The academic advisor requested adding a live visual **3-Phase Induction Motor** directly on the Web UI (`App.tsx`) so non-specialists can *see* the motor operating rather than only reading charts/numbers.
+* **Agreed Design Approach (not yet coded):**
+  * Embed on the **same page** (`http://localhost:5173`, NOT a separate browser tab) with a view toggle: **`3D Interactive (vanilla Three.js)` | `2D Cutaway (SVG)`**.
+  * **Bind live WebSocket telemetry (`latestPacket`):**
+    * Shaft & cooling fan rotation speed proportional to `rpm`.
+    * Mechanical vibration shake amplitude & red bearing highlight driven by `vibration_x/y/z` (e.g., `spike`).
+    * Stator housing / winding thermal gradient driven by `temperature` (cool blue $\rightarrow$ amber $\rightarrow$ hot red on `drift`).
+    * Heavy stall + overcurrent indicator on `jam` (`rpm` drop, `current` surge).
+    * Stopped shaft / tripped breaker state on `Emergency` (`anomalyScore >= 0.85`).
+  * **Laptop Battery Constraint:** Keep procedural geometry ultra-lightweight (no heavy `.glb` CAD downloads, disable expensive dynamic `ShadowMap`, cap `devicePixelRatio <= 1.5`, pause `requestAnimationFrame` when tab is hidden or in Emergency page, plus instant fallback to low-power `2D Cutaway` SVG).
+
+### Priority 2 — 5 Audited Technical Gaps (Wait for User Confirmation Before Changing)
+1. **Hybrid Dataset Disclosure:** `vibration_x/y/z` come from real CWRU `.mat` accelerometer files, whereas `temperature`, `current`, and `rpm` in `extract_full_cwru.py` are physically correlated synthetic values (CWRU lacks thermal/current sensors). Must be stated transparently in thesis Ch. 5/6.
+2. **RPM Baseline Label Mismatch:** Simulator and CWRU `StandardScaler` use `~1796.9 / 1797 RPM` (60Hz baseline), while `frontend/src/App.tsx` line 257 still reads `Synchronous: 1500 RPM` and legacy `ai-engine/training/train.py` has `1450 RPM`.
+3. **Simulator `anomalyScore` Fallback Risk:** `simulator/main.py` still computes a heuristic `anomaly_score`. Because `backend/src/index.ts` silently returns `null` if AI Engine (`:8000`) is offline or slower than `250ms` and still emits `packet`, the Web UI could display simulator-generated emergency alerts without real AI inference. Needs explicit `AI OFFLINE` handling if hardened.
+4. **Hardware Interlock Scope:** Emergency shutdown is currently **software/UI + simulator reset only** (no physical PLC/relay hardware — documented as Future Work in Ch. 6/7).
+5. **Per-Fault-Type Evaluation Missing:** `benchmark.py` only computes binary (`Normal` vs aggregated `Faulty`) metrics; no separate Precision/Recall/F1 table exists yet per fault class (`inner_race_fault`, `outer_race_fault`, `spike`, `drift`, `jam`, `flatline`).
+
+### Priority 3 — Optional Backlog Ideas Discussed
+* **Health Index (%) & RUL (Remaining Useful Life):** Derive health score & estimated remaining hours from Z-score / LSTM MSE.
+* **Multi-Motor Fleet Switcher:** Dropdown in SCADA UI leveraging the 3 seeded DB devices (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`).
+* **Maintenance Work Order PDF Export** on fault/emergency events.
+* **AI-Powered WAF & OT Security (`ADR-004`):** Implement Model 3 (`Isolation Forest` traffic anomaly detector) + Model 4 (`TF-IDF + Logistic Regression` SQLi/XSS payload inspector), Fastify `preHandler` logging to `security_events` table, Socket.IO token/rate-limit auth, and a `Security Monitor` UI tab.
+* **Edge 1kHz+ FFT Simulation / Docker Compose / PostgreSQL Migration.**
+
+---
+
+## 5. Current Git / Workspace State Notes
+* Last confirmed push on `main`: `99f35b2` (plus user commits `637285c`, `a1ddff7`).
+* Currently in working tree:
+  * `docs/images/system_architecture_v2.png` was deleted/renamed locally by user to `docs/images/kien truc du an.png` (untracked) — note `README.md` line 16 currently references `docs/images/system_architecture_v2.png` (which exists on `origin/main`). Check with user before committing/deleting either image.
+  * `PROJECT_EXPLANATION.txt` deleted in working tree.
+  * `docs/thesis_writing_guidelines.md` created and untracked.

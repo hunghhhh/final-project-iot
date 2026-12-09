@@ -18,19 +18,21 @@ Survey of open-source repositories (GitHub), academic publications (IEEE/NeurIPS
 
 ---
 
-## 2. Project Gap Analysis: What is Missing in Our Project?
+## 2. Project Gap Analysis: Implementation Status & Remaining Gaps
 
-| Component | Current State | What is Missing (Required for Top Grade) |
+| Component | Updated Current State | Remaining Gaps / Optional Upgrades |
 |---|---|---|
-| **AI Engine** | Anomaly score is computed heuristically in simulator | Standalone Python FastAPI microservice with pre-trained models (.joblib / .keras) |
-| **Vibration Analysis** | Raw time-series waveform (mm/s vs. time) | Fast Fourier Transform (FFT) spectrum analysis (frequency domain: 1x, 2x harmonics) |
-| **Incident Logging** | Saved in SQLite, but no Web UI to review history | Alert History & Audit Log table page on frontend |
-| **Scientific Validation** | Visual demonstration only | Quantitative evaluation table: Precision, Recall, F1-Score, Confusion Matrix |
-| **Security Layer** | Architecture specified in README | Fastify middleware logging IP and inspecting SQLi/XSS payloads |
+| **AI Engine** | **DONE:** Standalone Python FastAPI (`:8000`) serving `isolation_forest.joblib` + `lstm_autoencoder.pt` + `scaler.joblib` trained on CWRU data | Remove silent fallback to simulator `anomalyScore` when AI Engine is offline/times out |
+| **Vibration Analysis** | Time-series RMS/Peak telemetry (mm/s) + Z-score feature breakdown in `AIFeatureInspector` | Optional Fast Fourier Transform (FFT) spectrum chart (`1x`, `2x` harmonics) + 1kHz edge simulation |
+| **Motor Visual Twin** | Real-time Recharts curves + numeric KPIs | **Pending (Advisor Request):** Live 3D (`three`) + 2D SVG Cutaway 3-phase motor view on SCADA UI |
+| **Incident Logging** | **DONE:** Saved in SQLite (`alerts` table) and viewable in Web UI `Alert History` tab (`GET /api/alerts`) | Optional PDF Maintenance Work Order export |
+| **Scientific Validation** | **DONE:** CWRU binary benchmark (`BENCHMARK_REPORT.md` — Precision, Recall, F1, Confusion Matrix, latency) | Per-fault-type breakdown (`inner_race`, `outer_race`, `spike`, `drift`, `jam`, `flatline`) |
+| **Security Layer** | Architecture specified in `ADR-004` + `security_events` table in Prisma | Fastify WAF middleware (Models 3 & 4) + WebSocket auth/rate-limiting |
 
 ---
 
-## 3. Recommended Implementation Next Steps:
-1. **Phase 1 (AI Brain):** Implement Python FastAPI in `ai-engine/` with actual Scikit-Learn Isolation Forest and PyTorch/Keras LSTM Autoencoder.
-2. **Phase 2 (Frontend History):** Add an "Audit & Alert History" tab to view past anomalies from SQLite.
-3. **Phase 3 (Evaluation & Metrics):** Generate a confusion matrix and benchmark table against CWRU dataset for the thesis documentation.
+## 3. Implementation Phases Status
+1. **Phase 1 (AI Brain):** **COMPLETED** — Implemented FastAPI in `ai-engine/api/main.py` with Scikit-Learn Isolation Forest and PyTorch LSTM Autoencoder trained on CWRU data.
+2. **Phase 2 (Frontend History & Inspector):** **COMPLETED** — Added `AIFeatureInspector.tsx` with Feature Vectors (Z-scores), Dual-Model State, and SQLite Alert History tab.
+3. **Phase 3 (Evaluation & Metrics):** **COMPLETED (Binary)** — Generated `docs/benchmark/BENCHMARK_REPORT.md`, `confusion_matrices.png`, and `model_comparison.png`.
+4. **Phase 4 (Next Work):** Implement live 3D/2D 3-Phase Motor view (advisor requirement), address audit items (RPM label consistency, explicit `AI OFFLINE` handling, per-fault benchmark), and optionally add Health Index/RUL, Multi-Motor Switcher, and AI WAF Security.
