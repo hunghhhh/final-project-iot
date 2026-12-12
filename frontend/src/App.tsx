@@ -226,17 +226,8 @@ export default function App() {
           </h1>
         </div>
 
-        {/* Right: Quick Scroll Links & AI Risk Status Pill */}
+        {/* Right: AI Risk Status Pill */}
         <div className="flex flex-wrap items-center justify-end gap-2 py-2">
-          <nav className="hidden xl:flex items-center gap-1 text-[11px] font-semibold text-cyan-200/80">
-            <a href="#cockpit" className="px-2 py-1 rounded hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap">
-              Realtime Data
-            </a>
-            <a href="#ai-inspector" className="px-2 py-1 rounded hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap">
-              AI Inspector
-            </a>
-          </nav>
-
           {isAiOffline ? (
             <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-rose-950/80 text-rose-300 border-rose-500/70 animate-pulse whitespace-nowrap">
               <WifiOff className="h-3.5 w-3.5" />
