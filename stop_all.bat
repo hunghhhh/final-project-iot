@@ -4,27 +4,9 @@ echo =====================================================================
 echo    STOPPING ALL IOT MOTOR MONITORING SERVICES
 echo =====================================================================
 
-echo [1/2] Releasing ports 8000 (AI Engine), 3001 (Backend), 5173 (Frontend)...
-for %%p in (8000 3001 5173) do (
-    for /f "tokens=5" %%a in ('netstat -ano ^| findstr /R ":%%p .*LISTENING"') do (
-        if not "%%a"=="0" (
-            echo   - Terminating PID %%a listening on port %%p...
-            taskkill /F /PID %%a >nul 2>&1
-        )
-    )
-)
+echo [1/2] Releasing ports 8000, 3001, 5173 and closing service windows...
+powershell -NoProfile -Command "foreach ($p in 8000,3001,5173) { Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | Where-Object { $_ -gt 0 } | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue } }; foreach ($t in @('1. AI Engine (Port 8000)','2. Backend Gateway (Port 3001)','3. Frontend SCADA Web (Port 5173)','4. Motor Simulator (Edge)')) { taskkill /F /T /FI ('WINDOWTITLE eq ' + $t + '*') 2>$null | Out-Null }"
 
-echo [2/2] Closing launcher service windows (including Edge Simulator)...
-for %%w in (
-    "1. AI Engine (Port 8000)"
-    "2. Backend Gateway (Port 3001)"
-    "3. Frontend SCADA Web (Port 5173)"
-    "4. Motor Simulator (Edge)"
-) do (
-    taskkill /F /T /FI "WINDOWTITLE eq %%~w*" >nul 2>&1
-)
-
-echo.
-echo All services stopped cleanly.
+echo [2/2] All services stopped cleanly.
 echo =====================================================================
 pause

@@ -2,6 +2,14 @@ import Fastify from "fastify";
 import fastifyCors from "@fastify/cors";
 import { Server } from "socket.io";
 import { PrismaClient } from "@prisma/client";
+import {
+  checkRateLimit,
+  extractClientIp,
+  inspectPayload,
+  isAuthorizedToken,
+  sanitizePayload,
+  type SecurityThreatType,
+} from "./security.js";
 
 // ─── Interfaces ────────────────────────────────────────────────────────────
 interface SensorMetrics {
@@ -72,6 +80,7 @@ const MAX_SENSOR_READINGS = 5000;
 const PRUNE_EVERY_N_PACKETS = 100;
 
 const lastAlertTime: Record<string, number> = {};
+const lastSecurityLogTime: Record<string, number> = {};
 let lastAiOfflineLog = 0;
 let readingWriteCount = 0;
 let pruningInProgress = false;
@@ -115,7 +124,7 @@ async function pruneOldSensorReadings(): Promise<void> {
 async function queryAIEngine(packet: SensorPacket): Promise<AIPredictResponse | null> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 400); // 400ms timeout for multi-motor fleet load
+    const timeout = setTimeout(() => controller.abort(), 1000); // 1000ms timeout for concurrent 3-motor fleet load
 
     const res = await fetch(`${AI_ENGINE_URL}/api/predict`, {
       method: "POST",
@@ -164,6 +173,103 @@ async function bootstrap() {
   await fastify.register(fastifyCors, {
     origin: ["http://localhost:5173", "http://localhost:3000"],
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+    allowedHeaders: ["Content-Type", "x-scada-token"],
+  });
+
+  // ─── Socket.IO WebSocket Hub ────────────────────────────────────────────────
+  const io = new Server(fastify.server, {
+    cors: { origin: "*" },
+    path: "/ws",
+  });
+
+  async function recordSecurityEvent(params: {
+    ip: string;
+    method: string;
+    endpoint: string;
+    userAgent?: string;
+    payload?: string;
+    riskScore: number;
+    threat: SecurityThreatType;
+    blocked: boolean;
+  }) {
+    const key = `${params.ip}:${params.threat}:${params.endpoint}`;
+    const now = Date.now();
+    const prev = lastSecurityLogTime[key] || 0;
+    // Always block offending traffic immediately, throttle identical audit inserts to <=1/sec per source
+    if (now - prev < 1000) return;
+    lastSecurityLogTime[key] = now;
+
+    try {
+      const created = await prisma.securityEvent.create({
+        data: {
+          ip: params.ip,
+          method: params.method,
+          endpoint: params.endpoint,
+          userAgent: params.userAgent ? sanitizePayload(params.userAgent, 180) : null,
+          payload: params.payload ? sanitizePayload(params.payload, 500) : null,
+          riskScore: params.riskScore,
+          threat: params.threat,
+          blocked: params.blocked,
+        },
+      });
+      console.warn(
+        `[SECURITY] Blocked ${params.threat.toUpperCase()} (${params.method} ${params.endpoint}) from ${params.ip}`
+      );
+      io.emit("security:event", created);
+    } catch {
+      // Never crash request pipeline if audit insert fails
+    }
+  }
+
+  // Sliding-window HTTP rate limiter
+  fastify.addHook("onRequest", async (request, reply) => {
+    const ip = extractClientIp(request.ip, request.headers["x-forwarded-for"]);
+    const rl = checkRateLimit(`http:${ip}`, 60, 10_000);
+    if (!rl.allowed) {
+      await recordSecurityEvent({
+        ip,
+        method: request.method,
+        endpoint: request.url.split("?")[0],
+        userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,
+        payload: `HTTP burst count=${rl.count}/10s`,
+        riskScore: 0.88,
+        threat: "rate_limit_flood",
+        blocked: true,
+      });
+      return reply.code(429).send({
+        error: "Rate limit exceeded",
+        threat: "rate_limit_flood",
+      });
+    }
+  });
+
+  // Lightweight OT Security WAF inspection on decoded URL + parsed JSON body
+  fastify.addHook("preHandler", async (request, reply) => {
+    let decodedUrl = request.url;
+    try {
+      decodedUrl = decodeURIComponent(request.url);
+    } catch {
+      decodedUrl = request.url;
+    }
+    const bodyStr = request.body ? JSON.stringify(request.body) : "";
+    const finding = inspectPayload(`${decodedUrl} ${bodyStr}`.trim());
+    if (finding) {
+      const ip = extractClientIp(request.ip, request.headers["x-forwarded-for"]);
+      await recordSecurityEvent({
+        ip,
+        method: request.method,
+        endpoint: request.url.split("?")[0],
+        userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,
+        payload: `${decodedUrl} ${bodyStr}`.trim(),
+        riskScore: finding.riskScore,
+        threat: finding.threat,
+        blocked: true,
+      });
+      return reply.code(403).send({
+        error: "Blocked by OT Security WAF",
+        threat: finding.threat,
+      });
+    }
   });
 
   // Health check
@@ -171,7 +277,7 @@ async function bootstrap() {
     let aiOnline = false;
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 200);
+      const timeout = setTimeout(() => controller.abort(), 800);
       const res = await fetch(`${AI_ENGINE_URL}/health`, { signal: controller.signal });
       clearTimeout(timeout);
       aiOnline = res.ok;
@@ -184,6 +290,7 @@ async function bootstrap() {
       service: "iot-motor-backend",
       aiEngineUrl: AI_ENGINE_URL,
       aiOnline,
+      securityEnabled: true,
       timestamp: new Date().toISOString(),
     };
   });
@@ -210,14 +317,55 @@ async function bootstrap() {
     });
   });
 
-  // ─── Socket.IO WebSocket Hub ────────────────────────────────────────────────
-  const io = new Server(fastify.server, {
-    cors: { origin: "*" },
-    path: "/ws",
+  // Security audit trail endpoint (latest 50 blocked/flagged events)
+  fastify.get("/api/security/events", async () => {
+    const [events, totalBlocked, grouped] = await Promise.all([
+      prisma.securityEvent.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      prisma.securityEvent.count({ where: { blocked: true } }),
+      prisma.securityEvent.groupBy({
+        by: ["threat"],
+        _count: { threat: true },
+      }),
+    ]);
+
+    const byThreat: Record<string, number> = {};
+    for (const row of grouped) {
+      byThreat[row.threat] = row._count.threat;
+    }
+
+    return {
+      events,
+      summary: {
+        totalBlocked,
+        byThreat,
+      },
+    };
   });
 
-  // Emergency reset endpoint (supports optional ?deviceId=... or JSON { deviceId })
-  fastify.post("/api/emergency/reset", async (request) => {
+  // Protected emergency reset endpoint (requires x-scada-token)
+  fastify.post("/api/emergency/reset", async (request, reply) => {
+    const token = request.headers["x-scada-token"];
+    if (!isAuthorizedToken(token)) {
+      const ip = extractClientIp(request.ip, request.headers["x-forwarded-for"]);
+      await recordSecurityEvent({
+        ip,
+        method: request.method,
+        endpoint: "/api/emergency/reset",
+        userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined,
+        payload: "Missing or invalid x-scada-token header",
+        riskScore: 0.92,
+        threat: "unauthorized_control",
+        blocked: true,
+      });
+      return reply.code(401).send({
+        error: "Unauthorized OT control command. Provide valid x-scada-token.",
+        threat: "unauthorized_control",
+      });
+    }
+
     const query = (request.query ?? {}) as { deviceId?: unknown };
     const body = (request.body ?? {}) as { deviceId?: unknown };
     const rawDeviceId = typeof query.deviceId === "string" ? query.deviceId : body.deviceId;
@@ -238,6 +386,15 @@ async function bootstrap() {
   });
 
   io.on("connection", (socket) => {
+    const wsIp = extractClientIp(
+      socket.handshake.address,
+      socket.handshake.headers["x-forwarded-for"]
+    );
+    const wsUserAgent =
+      typeof socket.handshake.headers["user-agent"] === "string"
+        ? socket.handshake.headers["user-agent"]
+        : undefined;
+
     // 1. Telemetry stream from IoT Simulator
     socket.on("sensor:data", async (rawPacket: unknown) => {
       try {
@@ -326,23 +483,105 @@ async function bootstrap() {
       }
     });
 
-    // 2. Fault injection command from CLI tool (inject_fault.py) or SCADA Control Drawer
-    socket.on("simulator:fault_command", (data: { deviceId?: unknown; type?: unknown; duration?: unknown }) => {
-      if (!data || typeof data.type !== "string" || !ALLOWED_FAULTS.has(data.type)) return;
-      const rawDuration = typeof data.duration === "number" && Number.isFinite(data.duration)
-        ? Math.round(data.duration)
-        : 12;
-      const duration = Math.min(120, Math.max(1, rawDuration));
-      const deviceId =
-        typeof data.deviceId === "string" && data.deviceId.trim().length > 0
-          ? data.deviceId.trim()
-          : undefined;
-      console.log(`[GATEWAY] Dispatching fault command to simulator (${deviceId ?? "DEFAULT"}): ${data.type} (${duration}s)`);
-      io.emit("simulator:trigger_fault", { deviceId, type: data.type, duration });
-    });
+    // 2. Fault injection command from CLI tool (inject_fault.py) or SCADA Control Drawer (authenticated + rate-limited)
+    socket.on(
+      "simulator:fault_command",
+      async (data: { deviceId?: unknown; type?: unknown; duration?: unknown; authToken?: unknown }) => {
+        const token = data?.authToken ?? socket.handshake.auth?.token;
+        if (!isAuthorizedToken(token)) {
+          await recordSecurityEvent({
+            ip: wsIp,
+            method: "WS",
+            endpoint: "simulator:fault_command",
+            userAgent: wsUserAgent,
+            payload: `Unauthorized fault injection attempt (${String(data?.type ?? "unknown")})`,
+            riskScore: 0.92,
+            threat: "unauthorized_control",
+            blocked: true,
+          });
+          socket.emit("security:rejected", {
+            event: "simulator:fault_command",
+            reason: "Unauthorized OT control token",
+          });
+          return;
+        }
 
-    // 3. Reset command from Web UI button
-    socket.on("system:reset_request", async (data?: { deviceId?: unknown }) => {
+        const wsRl = checkRateLimit(`ws:${socket.id}`, 10, 10_000);
+        if (!wsRl.allowed) {
+          await recordSecurityEvent({
+            ip: wsIp,
+            method: "WS",
+            endpoint: "simulator:fault_command",
+            userAgent: wsUserAgent,
+            payload: `WebSocket control burst count=${wsRl.count}/10s`,
+            riskScore: 0.86,
+            threat: "rate_limit_flood",
+            blocked: true,
+          });
+          socket.emit("security:rejected", {
+            event: "simulator:fault_command",
+            reason: "Control command rate limit exceeded",
+          });
+          return;
+        }
+
+        if (!data || typeof data.type !== "string" || !ALLOWED_FAULTS.has(data.type)) return;
+        const rawDuration =
+          typeof data.duration === "number" && Number.isFinite(data.duration)
+            ? Math.round(data.duration)
+            : 12;
+        const duration = Math.min(120, Math.max(1, rawDuration));
+        const deviceId =
+          typeof data.deviceId === "string" && data.deviceId.trim().length > 0
+            ? data.deviceId.trim()
+            : undefined;
+        console.log(
+          `[GATEWAY] Dispatching fault command to simulator (${deviceId ?? "DEFAULT"}): ${data.type} (${duration}s)`
+        );
+        io.emit("simulator:trigger_fault", { deviceId, type: data.type, duration });
+      }
+    );
+
+    // 3. Reset command from Web UI button (authenticated + rate-limited)
+    socket.on("system:reset_request", async (data?: { deviceId?: unknown; authToken?: unknown }) => {
+      const token = data?.authToken ?? socket.handshake.auth?.token;
+      if (!isAuthorizedToken(token)) {
+        await recordSecurityEvent({
+          ip: wsIp,
+          method: "WS",
+          endpoint: "system:reset_request",
+          userAgent: wsUserAgent,
+          payload: "Unauthorized WebSocket reset attempt",
+          riskScore: 0.92,
+          threat: "unauthorized_control",
+          blocked: true,
+        });
+        socket.emit("security:rejected", {
+          event: "system:reset_request",
+          reason: "Unauthorized OT control token",
+        });
+        return;
+      }
+
+      const wsRl = checkRateLimit(`ws:${socket.id}`, 10, 10_000);
+      if (!wsRl.allowed) {
+        await recordSecurityEvent({
+          ip: wsIp,
+          method: "WS",
+          endpoint: "system:reset_request",
+          userAgent: wsUserAgent,
+          payload: `WebSocket control burst count=${wsRl.count}/10s`,
+          riskScore: 0.86,
+          threat: "rate_limit_flood",
+          blocked: true,
+        });
+        socket.emit("security:rejected", {
+          event: "system:reset_request",
+          reason: "Control command rate limit exceeded",
+        });
+        return;
+      }
+
       const rawDeviceId = data && typeof data.deviceId === "string" ? data.deviceId.trim() : "";
       const deviceId = rawDeviceId.length > 0 && rawDeviceId !== "ALL" ? rawDeviceId : undefined;
       console.log(`[GATEWAY] Operator pressed Reset on Web Dashboard (${deviceId ?? "ALL"}).`);

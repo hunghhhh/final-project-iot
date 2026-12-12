@@ -3,6 +3,7 @@ import { io, Socket } from 'socket.io-client';
 import type { InjectedFault, MotorDevice, SensorPacket } from '../types/iot';
 
 const WS_GATEWAY_URL = 'http://localhost:3001';
+const SCADA_TOKEN = import.meta.env.VITE_SCADA_TOKEN || 'scada-ot-demo-2026';
 const MAX_HISTORY = 40; // Maintain last 40 time-series points per motor
 
 const DEFAULT_DEVICES: MotorDevice[] = [
@@ -59,6 +60,7 @@ export function useWebSocket() {
     const socket = io(WS_GATEWAY_URL, {
       path: '/ws',
       transports: ['websocket', 'polling'],
+      auth: { token: SCADA_TOKEN },
       reconnection: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
@@ -103,6 +105,7 @@ export function useWebSocket() {
     if (socketRef.current) {
       socketRef.current.emit('system:reset_request', {
         deviceId: targetDeviceId === 'ALL' ? undefined : targetDeviceId,
+        authToken: SCADA_TOKEN,
       });
     }
   };
@@ -114,7 +117,12 @@ export function useWebSocket() {
     deviceId: string = selectedDeviceId
   ) => {
     if (socketRef.current) {
-      socketRef.current.emit('simulator:fault_command', { deviceId, type, duration });
+      socketRef.current.emit('simulator:fault_command', {
+        deviceId,
+        type,
+        duration,
+        authToken: SCADA_TOKEN,
+      });
     }
   };
 

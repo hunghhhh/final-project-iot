@@ -58,7 +58,9 @@ Read these documents before making architectural or thesis-related changes:
 * `backend/src/index.ts`: Node.js + TypeScript + Fastify + Socket.IO (`/ws`, port **`3001`**) + Prisma ORM (`prisma/schema.prisma` -> SQLite `prisma/dev.db`).
 * Note: Socket.IO attaches directly to `fastify.server` (do NOT wrap with `http.createServer(fastify.server)`, which previously broke HTTP `/api/*` routes).
 * On `sensor:data`: validates finite 6-channel telemetry, strips any client AI fields, queries `POST http://127.0.0.1:8000/api/predict` (`400ms` timeout), sets `packet.aiOnline = true` (with real `anomalyScore` + `aiDiagnostics`) or `packet.aiOnline = false` when unreachable (zero fallback score), broadcasts `dashboard:update` immediately, asynchronously persists `SensorReading` (pruning older rows beyond `5,000` entries every `100` writes), and stores `Alert` when `isAnomaly && anomalyScore >= 0.80` (rate-limited `1 / 3s`).
-* HTTP routes: `/health` (probes AI `:8000` health and reports `aiOnline`), `/api/devices` (ordered by `id` asc), `/api/alerts` (optional `?deviceId=` filter, latest 50 alerts), `/api/emergency/reset` (optional `deviceId` param/body).
+* `backend/src/security.ts`: Zero-dependency OT Security Lite module (`SCADA_API_TOKEN`, `timingSafeEqual` token check, sliding-window rate limiter, and high-precision SQLi/XSS/path-traversal WAF inspection).
+* HTTP routes: `/health` (probes AI `:8000` health, reports `aiOnline` and `securityEnabled`), `/api/devices` (ordered by `id` asc), `/api/alerts` (optional `?deviceId=` filter, latest 50 alerts), `/api/security/events` (latest 50 blocked/flagged `SecurityEvent` rows + threat summary), `/api/emergency/reset` (requires `x-scada-token`, optional `deviceId` param/body).
+* Fastify hooks enforce HTTP rate-limiting (`60 req / 10s` per IP -> `429`) and URL/JSON WAF inspection (`403`), persisting blocked attempts into SQLite `security_events`. Socket.IO control commands (`simulator:fault_command`, `system:reset_request`) require a valid token and obey WS rate-limiting (`10 cmds / 10s`), emitting `security:rejected` otherwise.
 * On `system:reset_request` / `POST /api/emergency/reset`: calls `POST /api/reset` on AI Engine (`?device_id=` query parity) and emits per-device or fleet-wide `simulator:reset` + `system:reset`. Clean `SIGINT`/`SIGTERM` shutdown closes Socket.IO, Fastify, and Prisma.
 * Seeded DB (`backend/src/seed.ts`): 3 CWRU-calibrated devices (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01` at `1.5 kW`, `1797 RPM`).
 
@@ -70,7 +72,7 @@ Read these documents before making architectural or thesis-related changes:
   * `useMotorScene.ts`: Vanilla `three` (`0.187.0`, low-power WebGL, disabled shadow maps, DPR capped at `1.5`, auto-pauses when tab hidden or in 2D Eco mode) cutaway motor with coaxial 8-blade pitched cooling fan inside a solid rear guard torus & struts, pulsing red/amber bearings, terminal-box front nameplate (`1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`), rotor, and 3-phase U/V/W windings that flash red on overcurrent or go dark slate on phase/sensor loss.
   * `MotorCutaway2D.tsx`: Zero-GPU animated SVG cross-section schematic reacting identically to bearing shockwaves, thermal housing colors, overcurrent leads/coils, and speed drops.
   * `mapTelemetry.ts`: Translates live telemetry (`rpm`, `temperature`, `current`, `vibration_x/y/z`, `anomalyScore`) into physical states (`shaftOmega`, `shake`, `housingColor`, `thermalState`, `bearingState`, `currentState`, `rpmState`, `criticalAlarm`, `warningAlarm`) without freezing shaft rotation or vibration shake on high anomaly scores.
-* `frontend/src/components/AIFeatureInspector.tsx`: 3-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts`). (Unused legacy `EmergencyPage.tsx` and `ai-engine/training/train.py` removed.)
+* `frontend/src/components/AIFeatureInspector.tsx`: 4-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts` with `Selected Motor`/`All Fleet` toggle, and `Security Log` fetched via `GET /api/security/events`). (Unused legacy `EmergencyPage.tsx` and `ai-engine/training/train.py` removed.)
 
 ---
 
@@ -99,7 +101,7 @@ Read these documents before making architectural or thesis-related changes:
 * **Health Index (%) & RUL (Remaining Useful Life):** Derive health score & estimated remaining hours from Z-score / LSTM MSE.
 * **Multi-Motor Fleet Switcher (`Implemented`):** Live 3-motor fleet (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`) with per-device telemetry history, per-motor fault injection & reset, fleet status bar, and `Selected Motor` / `All Fleet` alert filtering.
 * **Maintenance Work Order PDF Export** on fault/emergency events.
-* **AI-Powered WAF & OT Security (`ADR-004`):** Implement Model 3 (`Isolation Forest` traffic anomaly detector) + Model 4 (`TF-IDF + Logistic Regression` SQLi/XSS payload inspector), Fastify `preHandler` logging to `security_events` table, Socket.IO token/rate-limit auth, and a `Security Monitor` UI tab.
+* **OT Security Lite (`Implemented`, `backend/src/security.ts`):** Constant-time OT token auth on `POST /api/emergency/reset` and Socket.IO control commands (`simulator:fault_command`, `system:reset_request`), sliding-window HTTP/WS rate-limiting, SQLi/XSS/path-traversal WAF preHandler logging to SQLite `security_events`, `GET /api/security/events`, and live `Security Log` tab in `AIFeatureInspector.tsx` (optional ML-based WAF upgrade documented in `ADR-004`).
 * **Edge 1kHz+ FFT Simulation / Docker Compose / PostgreSQL Migration.**
 
 ---

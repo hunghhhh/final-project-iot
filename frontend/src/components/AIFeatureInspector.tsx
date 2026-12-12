@@ -9,8 +9,10 @@ import {
   RefreshCw,
   Sliders,
   WifiOff,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
-import type { SensorPacket, AlertRecord } from '../types/iot';
+import type { SensorPacket, AlertRecord, SecurityEventRecord } from '../types/iot';
 
 interface AIFeatureInspectorProps {
   packet: SensorPacket | null;
@@ -18,10 +20,13 @@ interface AIFeatureInspectorProps {
 }
 
 export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, deviceId }) => {
-  const [activeTab, setActiveTab] = useState<'features' | 'models' | 'history'>('features');
+  const [activeTab, setActiveTab] = useState<'features' | 'models' | 'history' | 'security'>('features');
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
   const [loadingAlerts, setLoadingAlerts] = useState<boolean>(false);
   const [filterScope, setFilterScope] = useState<'selected' | 'all'>('selected');
+  const [securityEvents, setSecurityEvents] = useState<SecurityEventRecord[]>([]);
+  const [blockedTotal, setBlockedTotal] = useState<number>(0);
+  const [loadingSecurity, setLoadingSecurity] = useState<boolean>(false);
 
   const isAiOffline = packet !== null && packet.aiOnline === false;
   const diag = isAiOffline ? undefined : packet?.aiDiagnostics;
@@ -48,9 +53,28 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, 
     }
   };
 
+  // Fetch recent security events from WAF & OT control guard
+  const fetchSecurityEvents = async () => {
+    setLoadingSecurity(true);
+    try {
+      const res = await fetch('http://localhost:3001/api/security/events');
+      if (res.ok) {
+        const data = await res.json();
+        setSecurityEvents(Array.isArray(data?.events) ? data.events : []);
+        setBlockedTotal(typeof data?.summary?.totalBlocked === 'number' ? data.summary.totalBlocked : 0);
+      }
+    } catch {
+      // Backend might be offline
+    } finally {
+      setLoadingSecurity(false);
+    }
+  };
+
   useEffect(() => {
     if (activeTab === 'history') {
       fetchAlerts();
+    } else if (activeTab === 'security') {
+      fetchSecurityEvents();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, deviceId, filterScope]);
@@ -123,6 +147,23 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, 
             >
               <Database className="h-3.5 w-3.5" />
               Alert History
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('security')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md transition-all cursor-pointer ${
+                activeTab === 'security'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 shadow-[0_0_10px_rgba(34,211,238,0.18)]'
+                  : 'hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Security Log
+              {blockedTotal > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+                  {blockedTotal}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -462,6 +503,95 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, 
                         {loadingAlerts
                           ? 'Fetching alert records...'
                           : 'No critical anomaly alerts logged yet. System operating within nominal bounds.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ─── TAB 4: OT Security & WAF Audit Log ──────────────────────── */}
+        {activeTab === 'security' && (
+          <div id="security-log" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-950/70 text-emerald-300 border border-emerald-500/45">
+                  <ShieldCheck className="h-3 w-3" />
+                  Token Auth: Active
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#04112b] text-cyan-200 border border-cyan-400/30">
+                  HTTP Rate Limit: 60/10s
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#04112b] text-cyan-200 border border-cyan-400/30">
+                  WAF: SQLi / XSS / Traversal
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={fetchSecurityEvents}
+                className="flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 font-semibold cursor-pointer"
+              >
+                <RefreshCw className={`h-3 w-3 ${loadingSecurity ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-cyan-400/20 bg-[#04112b] max-h-72">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#061c44] text-cyan-300 font-semibold uppercase tracking-wider text-[11px] border-b border-cyan-400/25 sticky top-0">
+                  <tr>
+                    <th className="py-2.5 px-4">Timestamp</th>
+                    <th className="py-2.5 px-4">Source IP</th>
+                    <th className="py-2.5 px-4">Channel / Endpoint</th>
+                    <th className="py-2.5 px-4">Threat Type</th>
+                    <th className="py-2.5 px-4">Risk Score</th>
+                    <th className="py-2.5 px-4">Action</th>
+                    <th className="py-2.5 px-4">Payload Snippet</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-cyan-950/80 font-mono text-slate-200">
+                  {securityEvents.length > 0 ? (
+                    securityEvents.map((ev) => (
+                      <tr key={ev.id} className="hover:bg-cyan-950/35">
+                        <td className="py-2.5 px-4 text-slate-400 font-sans whitespace-nowrap">
+                          {new Date(ev.createdAt).toLocaleTimeString()}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-300 whitespace-nowrap">{ev.ip}</td>
+                        <td className="py-2.5 px-4 text-cyan-200 whitespace-nowrap">
+                          {ev.method} {ev.endpoint}
+                        </td>
+                        <td className="py-2.5 px-4 font-sans">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              ev.threat === 'sql_injection' || ev.threat === 'xss'
+                                ? 'bg-rose-950 text-rose-300 border border-rose-500/60'
+                                : 'bg-amber-950 text-amber-300 border border-amber-500/60'
+                            }`}
+                          >
+                            {ev.threat}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-bold text-rose-300">
+                          {(ev.riskScore * 100).toFixed(0)}%
+                        </td>
+                        <td className="py-2.5 px-4 font-sans">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">
+                            {ev.blocked ? 'BLOCKED' : 'LOGGED'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-400 truncate max-w-xs" title={ev.payload || ''}>
+                          {ev.payload || '--'}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400 font-sans">
+                        {loadingSecurity
+                          ? 'Fetching security audit records...'
+                          : 'No security violations or blocked requests logged yet. OT perimeter nominal.'}
                       </td>
                     </tr>
                   )}

@@ -66,3 +66,16 @@ export interface AlertRecord {
   resolvedAt?: string | null;
   createdAt: string;
 }
+
+export interface SecurityEventRecord {
+  id: string;
+  ip: string;
+  method: string;
+  endpoint: string;
+  userAgent?: string | null;
+  payload?: string | null;
+  riskScore: number;
+  threat: string;
+  blocked: boolean;
+  createdAt: string;
+}

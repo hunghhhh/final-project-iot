@@ -201,10 +201,11 @@ python inject_fault.py --type critical
 - [x] **7. Strict AI Inference & Explicit `AI OFFLINE` Mode (`simulator/main.py`, `backend/src/index.ts`, `frontend/`):** Removed synthetic `anomalyScore` from Edge simulator; Gateway sets `aiOnline: false` with zero fallback when FastAPI (`:8000`) is offline, and Dashboard displays explicit `AI ENGINE OFFLINE (:8000)` banners and badges.
 
 - [x] **8. Multi-Motor Fleet Switcher (`simulator/`, `backend/`, `frontend/`):** Simultaneous `2 Hz` streaming for 3 CWRU-calibrated motors (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`) with isolated per-motor chart buffers, per-device CLI/UI fault injection & reset (`--device`), live cross-fleet health switcher cards, and `Selected Motor` / `All Fleet` Alert History filtering.
+- [x] **9. OT Security Lite & WAF Audit Layer (`backend/src/security.ts`, `Security Log` tab):** Constant-time token authentication on OT reset & fault injection commands, HTTP/WebSocket sliding-window rate limiting, SQLi/XSS/path-traversal WAF inspection persisting blocked attempts to SQLite `security_events` (`GET /api/security/events`), and live `Security Log` tab in SCADA UI.
 
 ### Next Planned Enhancements & Fixes
 - [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation and PDF Maintenance Work Order export.
-- [ ] **Cybersecurity Layer (`ADR-004`):** AI WAF middleware (Isolation Forest + TF-IDF/Logistic Regression logging to `SecurityEvent`) and WebSocket token/rate-limit protection.
+- [ ] **ML WAF Upgrade (Optional, `ADR-004`):** Extend rule-based WAF with Model 3 (Isolation Forest traffic anomaly) and Model 4 (TF-IDF + Logistic Regression payload classifier).
 
 ---
 

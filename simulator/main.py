@@ -6,13 +6,15 @@ Emulates: ESP32 edge microcontrollers streaming 3 industrial motor units at 2 Hz
 
 import time
 import math
+import os
 import random
 import sys
 import socketio
 
 # ─── Configuration ────────────────────────────────────────────────────────────
-SERVER_URL = "http://localhost:3001"
+SERVER_URL = os.getenv("GATEWAY_URL", "http://127.0.0.1:3001")
 SOCKET_PATH = "/ws"
+SCADA_API_TOKEN = os.getenv("SCADA_API_TOKEN", "scada-ot-demo-2026")
 SAMPLING_INTERVAL = 0.5  # 500ms per packet per motor (2 Hz)
 
 # Subtle unit-to-unit baseline offsets kept within <= +/-0.35 sigma of CWRU 4-pole nominal baseline
@@ -206,10 +208,23 @@ def main():
     print("Waiting for commands via `python inject_fault.py` or SCADA Control Drawer")
     print("=" * 72)
 
-    try:
-        sio.connect(SERVER_URL, socketio_path=SOCKET_PATH, wait_timeout=5)
-    except Exception as e:
-        print(f"[Error] Failed to reach backend at {SERVER_URL}: {e}")
+    connected = False
+    for attempt in range(1, 21):
+        try:
+            sio.connect(
+                SERVER_URL,
+                socketio_path=SOCKET_PATH,
+                auth={"token": SCADA_API_TOKEN},
+                wait_timeout=4,
+            )
+            connected = True
+            break
+        except Exception as e:
+            print(f"[IoT Edge] Waiting for Backend Gateway ({SERVER_URL})... attempt {attempt}/20 ({e})")
+            time.sleep(2)
+
+    if not connected:
+        print(f"[Error] Failed to reach backend at {SERVER_URL} after 20 attempts.")
         print("Hint: Ensure backend is running (npm run dev in backend folder).")
         sys.exit(1)
 

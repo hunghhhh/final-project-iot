@@ -5,15 +5,18 @@ Usage:
   python inject_fault.py --type drift --device MOTOR_INDUCTION_02
   python inject_fault.py --type jam --device PUMP_MOTOR_01
   python inject_fault.py --type critical --device ALL
+  python inject_fault.py --type spike --token wrong-token   (Security demo: tests OT rejection)
 """
 
 import argparse
+import os
 import sys
 import time
 import socketio
 
-SERVER_URL = "http://localhost:3001"
+SERVER_URL = os.getenv("GATEWAY_URL", "http://127.0.0.1:3001")
 SOCKET_PATH = "/ws"
+DEFAULT_TOKEN = os.getenv("SCADA_API_TOKEN", "scada-ot-demo-2026")
 
 
 def main():
@@ -36,12 +39,28 @@ def main():
         default="MOTOR_INDUCTION_01",
         help="Target motor ID in the fleet (default: MOTOR_INDUCTION_01)",
     )
+    parser.add_argument(
+        "--token",
+        default=DEFAULT_TOKEN,
+        help="OT SCADA authentication token (default: SCADA_API_TOKEN or demo token)",
+    )
     args = parser.parse_args()
 
     sio = socketio.Client()
+    rejected = {"flag": False, "reason": ""}
+
+    @sio.on("security:rejected")
+    def on_rejected(payload):
+        rejected["flag"] = True
+        rejected["reason"] = payload.get("reason", "Rejected by OT security guard") if isinstance(payload, dict) else "Rejected"
 
     try:
-        sio.connect(SERVER_URL, socketio_path=SOCKET_PATH, wait_timeout=3)
+        sio.connect(
+            SERVER_URL,
+            socketio_path=SOCKET_PATH,
+            auth={"token": args.token},
+            wait_timeout=3,
+        )
     except Exception as e:
         print(f"Error connecting to backend: {e}")
         print("Make sure backend is running (cd backend && npm run dev)")
@@ -54,16 +73,23 @@ def main():
     print(f">> Target Fault Type: {args.type.upper()}")
     print(f">> Duration:          {args.duration} seconds")
 
-    # Emit fault command to backend, backend broadcasts to simulator & web
+    # Emit fault command to backend, backend verifies token & dispatches to simulator
     sio.emit(
         "simulator:fault_command",
         {
             "deviceId": args.device,
             "type": args.type,
             "duration": args.duration,
+            "authToken": args.token,
         },
     )
     time.sleep(0.35)
+
+    if rejected["flag"]:
+        print(f"[SECURITY BLOCKED] {rejected['reason']}")
+        print("=" * 60)
+        sio.disconnect()
+        sys.exit(2)
 
     print(">> Command dispatched successfully to IoT Gateway!")
     print(">> Watch your Web Dashboard update in real-time.")
