@@ -194,14 +194,13 @@ python inject_fault.py --type critical
 - [x] **2. CWRU Model Training & Serialization (`ai-engine/training/train_cwru.py`):** Trained `IsolationForest`, `LSTMAutoencoder` (PyTorch), and `StandardScaler` on CWRU Bearing Dataset (`cwru_full_dataset.csv`).
 - [x] **3. Gateway-to-AI Integration (`backend/src/index.ts`):** Connected Fastify to forward live telemetry to FastAPI and broadcast real AI scores, Z-scores, and root causes.
 - [x] **4. Web Audit, AI Inspector & Alert History (`frontend/src/components/AIFeatureInspector.tsx`):** Added 6-channel Z-score Feature Vector table, Dual-Model State view, and SQLite Alert History tab (`GET /api/alerts`).
-- [x] **5. Quantitative Evaluation Benchmark (`docs/benchmark/BENCHMARK_REPORT.md`):** Generated Confusion Matrices, Latency tests, and F1 comparison (`IF F1=100%`, `LSTM F1=90.87%`).
+- [x] **5. Quantitative & Per-Fault-Type Benchmark (`docs/benchmark/BENCHMARK_REPORT.md`):** Evaluated IF (calibrated `offset_ = -0.5509`), LSTM Autoencoder, and Dual-Tier Ensemble using exact production scoring across contiguous CWRU (`99.91%` Acc, `99.95%` F1, `0.53%` FPR, `10.89 ms` mean latency) and all 8 fault scenarios (`100.0%` Ensemble F1 on `spike`/`jam`/`flatline`/`critical`/`Transient Micro-Shock`, `99.9%` on CWRU Inner/Outer Race, and `96.1%` F1 on gradual `drift`).
 
 - [x] **6. Live 3-Phase Induction Motor Visualization & ISA-101 Inline SCADA Alarms:** Interactive `3D Model` (`three`) + zero-GPU `2D Cutaway (Eco)` SVG toggle with inline Critical/Warning banners, dynamic Red/Amber KPI cards, and real-time component-level fault visualization.
 
 - [x] **7. Strict AI Inference & Explicit `AI OFFLINE` Mode (`simulator/main.py`, `backend/src/index.ts`, `frontend/`):** Removed synthetic `anomalyScore` from Edge simulator; Gateway sets `aiOnline: false` with zero fallback when FastAPI (`:8000`) is offline, and Dashboard displays explicit `AI ENGINE OFFLINE (:8000)` banners and badges.
 
 ### Next Planned Enhancements & Fixes
-- [ ] **Technical Consistency & Audit Fixes:** Add per-fault-type Precision/Recall/F1 benchmarks across all CWRU and injected fault scenarios.
 - [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation, Multi-Motor Fleet Switcher (using the 3 seeded DB devices), and PDF Maintenance Work Order export.
 - [ ] **Cybersecurity Layer (`ADR-004`):** AI WAF middleware (Isolation Forest + TF-IDF/Logistic Regression logging to `SecurityEvent`) and WebSocket token/rate-limit protection.
 

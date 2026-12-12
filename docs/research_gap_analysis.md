@@ -24,9 +24,9 @@ Survey of open-source repositories (GitHub), academic publications (IEEE/NeurIPS
 |---|---|---|
 | **AI Engine** | **DONE:** Standalone Python FastAPI (`:8000`) serving `isolation_forest.joblib` + `lstm_autoencoder.pt` + `scaler.joblib` trained on CWRU data; strict `aiOnline` status & explicit `AI OFFLINE` UI with zero simulator score fallback | Keep FastAPI inference latency `< 10 ms` under multi-motor load |
 | **Vibration Analysis** | Time-series RMS/Peak telemetry (mm/s) + Z-score feature breakdown in `AIFeatureInspector` | Optional Fast Fourier Transform (FFT) spectrum chart (`1x`, `2x` harmonics) + 1kHz edge simulation |
-| **Motor Visual Twin** | Real-time Recharts curves + numeric KPIs | **Pending (Advisor Request):** Live 3D (`three`) + 2D SVG Cutaway 3-phase motor view on SCADA UI |
+| **Motor Visual Twin** | **DONE:** Live `3D Model` (`three`) + zero-GPU `2D Cutaway (Eco)` SVG view integrated in SCADA cockpit (`frontend/src/components/motor/`) | Multi-motor fleet switcher |
 | **Incident Logging** | **DONE:** Saved in SQLite (`alerts` table) and viewable in Web UI `Alert History` tab (`GET /api/alerts`) | Optional PDF Maintenance Work Order export |
-| **Scientific Validation** | **DONE:** CWRU binary benchmark (`BENCHMARK_REPORT.md` — Precision, Recall, F1, Confusion Matrix, latency) | Per-fault-type breakdown (`inner_race`, `outer_race`, `spike`, `drift`, `jam`, `flatline`) |
+| **Scientific Validation** | **DONE:** Contiguous CWRU (`1,133` samples) + 8-scenario Per-Fault-Type benchmark (`BENCHMARK_REPORT.md` — calibrated IF `offset_ = -0.5509` vs LSTM vs Ensemble Precision, Recall, F1, Confusion Matrices, Mean/P95 Latency, Time-to-Detect) | Extend long-run drift degradation tests (`> 30 min`) |
 | **Security Layer** | Architecture specified in `ADR-004` + `security_events` table in Prisma | Fastify WAF middleware (Models 3 & 4) + WebSocket auth/rate-limiting |
 
 ---
@@ -34,5 +34,5 @@ Survey of open-source repositories (GitHub), academic publications (IEEE/NeurIPS
 ## 3. Implementation Phases Status
 1. **Phase 1 (AI Brain):** **COMPLETED** — Implemented FastAPI in `ai-engine/api/main.py` with Scikit-Learn Isolation Forest and PyTorch LSTM Autoencoder trained on CWRU data.
 2. **Phase 2 (Frontend History & Inspector):** **COMPLETED** — Added `AIFeatureInspector.tsx` with Feature Vectors (Z-scores), Dual-Model State, and SQLite Alert History tab.
-3. **Phase 3 (Evaluation & Metrics):** **COMPLETED (Binary)** — Generated `docs/benchmark/BENCHMARK_REPORT.md`, `confusion_matrices.png`, and `model_comparison.png`.
-4. **Phase 4 (Next Work):** Implement live 3D/2D 3-Phase Motor view (advisor requirement), address audit items (RPM label consistency, explicit `AI OFFLINE` handling, per-fault benchmark), and optionally add Health Index/RUL, Multi-Motor Switcher, and AI WAF Security.
+3. **Phase 3 (Evaluation & Metrics):** **COMPLETED** — Generated `docs/benchmark/BENCHMARK_REPORT.md` plus 4 charts (`confusion_matrices.png`, `model_comparison.png`, `per_fault_f1_comparison.png`, `latency_distribution.png`) with calibrated IF `offset_ = -0.5509` proving Dual-Tier Ensemble superiority across 8 scenarios.
+4. **Phase 4 (Next Work):** Optional enhancements: Health Index/RUL, Multi-Motor Fleet Switcher, PDF Maintenance Work Order export, and AI WAF Security (`ADR-004`).

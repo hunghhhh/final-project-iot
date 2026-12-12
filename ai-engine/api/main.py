@@ -103,6 +103,7 @@ MODELS_DIR = os.path.join(BASE_DIR, "models")
 scaler = None
 iso_model = None
 lstm_model = None
+iso_threshold: float = -0.5509
 lstm_threshold: float = 0.95665
 
 # Calibration baselines for Isolation Forest on CWRU
@@ -115,7 +116,7 @@ device_buffers: Dict[str, deque] = {}
 
 @app.on_event("startup")
 def load_models():
-    global scaler, iso_model, lstm_model, lstm_threshold
+    global scaler, iso_model, lstm_model, iso_threshold, lstm_threshold
     print("[AI-ENGINE] Loading serialized models from:", MODELS_DIR)
 
     scaler_path = os.path.join(MODELS_DIR, "scaler.joblib")
@@ -127,6 +128,7 @@ def load_models():
 
     scaler = joblib.load(scaler_path)
     iso_model = joblib.load(iso_path)
+    iso_threshold = float(iso_model.offset_)
 
     lstm_chk = torch.load(lstm_path, map_location="cpu")
     lstm_model = LSTMAutoencoder(
@@ -138,7 +140,9 @@ def load_models():
     lstm_model.eval()
     lstm_threshold = float(lstm_chk.get("threshold", 0.95665))
 
-    print(f"[AI-ENGINE] Models loaded successfully! LSTM Threshold: {lstm_threshold:.5f}")
+    print(
+        f"[AI-ENGINE] Models loaded successfully! IF Offset: {iso_threshold:.5f} | LSTM Threshold: {lstm_threshold:.5f}"
+    )
 
 
 # ─── Routes ────────────────────────────────────────────────────────────────────
@@ -151,6 +155,7 @@ def health_check():
             "isolation_forest": "loaded" if iso_model else "unloaded",
             "lstm_autoencoder": "loaded" if lstm_model else "unloaded",
             "scaler": "loaded" if scaler else "unloaded",
+            "iso_threshold": round(iso_threshold, 4),
             "threshold": lstm_threshold,
         },
         "dataset": "CWRU Bearing Data Center (Case Western Reserve University, USA)",
@@ -211,11 +216,11 @@ def predict_anomaly(req: PredictRequest):
 
     # 1. Isolation Forest Inference
     iso_raw = float(iso_model.score_samples(curr_scaled)[0])
-    if iso_raw >= -0.60:
-        iso_score = 0.02 + 0.23 * max(0.0, (-0.3737 - iso_raw) / (-0.3737 - (-0.60)))
+    if iso_raw >= iso_threshold:
+        iso_score = 0.02 + 0.23 * max(0.0, (ISO_MAX_BASELINE - iso_raw) / (ISO_MAX_BASELINE - iso_threshold))
     else:
-        # Outside normal CWRU boundary: physical vibration shock / impact crack
-        iso_score = 0.86 + 0.13 * min(1.0, max(0.0, (-0.60 - iso_raw) / (-0.60 - (-0.7541))))
+        # Outside normal CWRU boundary (score_samples < offset_): point vibration shock / impact
+        iso_score = 0.86 + 0.13 * min(1.0, max(0.0, (iso_threshold - iso_raw) / (iso_threshold - ISO_MIN_BASELINE)))
     iso_score = float(np.clip(iso_score, 0.0, 1.0))
 
     # 2. LSTM Autoencoder Inference
@@ -335,6 +340,7 @@ def predict_anomaly(req: PredictRequest):
         features=feature_items,
         details={
             "iso_raw_score": round(iso_raw, 4),
+            "iso_threshold": round(iso_threshold, 4),
             "iso_anomaly_score": round(iso_score, 3),
             "lstm_reconstruction_error": round(mse_loss, 4),
             "lstm_threshold": round(lstm_threshold, 4),

@@ -279,7 +279,9 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-cyan-950 font-mono">
                     <span className="text-slate-400 font-sans">Isolation Threshold:</span>
-                    <span className="text-slate-400">-0.6000 (Nominal baseline: &gt;-0.60)</span>
+                    <span className="text-slate-400">
+                      {details.iso_threshold !== undefined ? details.iso_threshold.toFixed(4) : '-0.5509'} (CWRU offset_)
+                    </span>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-cyan-950 font-mono">
                     <span className="text-slate-400 font-sans">Normalized Risk Index:</span>
@@ -295,7 +297,7 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
               </div>
 
               <div className="mt-4 pt-3 border-t border-cyan-400/15 text-xs flex items-center justify-between text-slate-400">
-                <span>Latency: &lt;2.0 ms</span>
+                <span>150 Trees (Single-Point)</span>
                 <span className="font-semibold text-emerald-300">Specialty: Bearing Crack Spikes</span>
               </div>
             </div>
