@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useWebSocket } from './hooks/useWebSocket';
 import { AIFeatureInspector } from './components/AIFeatureInspector';
 import { MotorViewport } from './components/motor/MotorViewport';
@@ -26,9 +27,10 @@ import {
   Server,
   ShieldCheck,
   WifiOff,
-  Terminal,
   Info,
   SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 type LedTone = 'emerald' | 'amber' | 'rose' | 'slate';
@@ -141,6 +143,7 @@ function StatusLed({
 
 export default function App() {
   const { isConnected, latestPacket, streamHistory, resetSystem, injectFault } = useWebSocket();
+  const [controlOpen, setControlOpen] = useState<boolean>(false);
 
   const chartData = streamHistory.map((packet, idx) => ({
     name: new Date(packet.timestamp).toLocaleTimeString([], {
@@ -232,9 +235,6 @@ export default function App() {
             <a href="#ai-inspector" className="px-2 py-1 rounded hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap">
               AI Inspector
             </a>
-            <a href="#cli-demo" className="px-2 py-1 rounded hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap">
-              CLI Demo
-            </a>
           </nav>
 
           {isAiOffline ? (
@@ -269,7 +269,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="flex-1 p-4 lg:p-5 flex flex-col gap-4 max-w-[1800px] w-full mx-auto">
+      <div className="flex-1 p-4 lg:p-5 pr-11 lg:pr-12 flex flex-col gap-4 max-w-[1800px] w-full mx-auto">
         {/* ─── Explicit AI Engine Offline Banner ──────────────────────────── */}
         {isAiOffline && (
           <div className="bg-amber-950/60 border border-amber-400/75 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_0_20px_rgba(245,158,11,0.14)]">
@@ -526,96 +526,46 @@ export default function App() {
           </div>
 
           {/* CENTER STAGE: 3D / 2D Digital Twin */}
-          <div className="xl:col-span-5 flex flex-col">
+          <div className="xl:col-span-6 flex flex-col">
             <MotorViewport packet={latestPacket} connected={isConnected} />
           </div>
 
-          {/* RIGHT COLUMN: LED Status & Control Pad + Live Readouts + Motor Info Table */}
-          <div className="xl:col-span-4 flex flex-col gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Sub-panel A: Motor Status & Control */}
-              <section className="scada-panel rounded-xl overflow-hidden flex flex-col justify-between">
-                <div className="scada-header-bar px-3.5 py-2 flex items-center justify-between">
-                  <h2 className="text-xs font-bold text-cyan-200 uppercase tracking-wide flex items-center gap-1.5">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-300" />
-                    Motor Status &amp; Control
-                  </h2>
-                </div>
+          {/* RIGHT COLUMN: Live Readouts + Motor & AI Info Matrix */}
+          <div className="xl:col-span-3 flex flex-col gap-4">
+            {/* Live Telemetry Readouts */}
+            <section className="scada-panel rounded-xl overflow-hidden flex flex-col">
+              <div className="scada-header-bar px-3.5 py-2">
+                <h2 className="text-xs font-bold text-cyan-200 uppercase tracking-wide">
+                  Live Telemetry Readouts
+                </h2>
+              </div>
 
-                <div className="p-3.5 flex flex-col gap-3 flex-1 justify-between">
-                  <div>
-                    <StatusLed label="Gateway (:3001)" tone={gatewayLed.tone} stateText={gatewayLed.text} />
-                    <StatusLed label="AI Engine (:8000)" tone={aiLed.tone} stateText={aiLed.text} />
-                    <StatusLed label="Stator Thermal" tone={thermalLed.tone} stateText={thermalLed.text} />
-                    <StatusLed label="Bearing Health" tone={bearingLed.tone} stateText={bearingLed.text} />
-                    <StatusLed label="Phase Current" tone={currentLed.tone} stateText={currentLed.text} />
-                    <StatusLed label="Rotor Velocity" tone={rpmLed.tone} stateText={rpmLed.text} />
-                  </div>
-
-                  <div className="pt-2 border-t border-cyan-400/20 flex flex-col gap-2">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/80">
-                      Fault Injection Pad (12s)
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {FAULT_BUTTONS.map((btn) => (
-                        <button
-                          key={btn.type}
-                          type="button"
-                          disabled={!isConnected}
-                          onClick={() => injectFault(btn.type, 12)}
-                          className={`px-2 py-1.5 rounded border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${btn.toneClass}`}
-                        >
-                          {btn.label}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!isConnected}
-                      onClick={() => resetSystem()}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-extrabold whitespace-nowrap shadow-[0_0_12px_rgba(34,211,238,0.3)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                      Acknowledge &amp; Reset
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* Sub-panel B: Live Telemetry Readouts */}
-              <section className="scada-panel rounded-xl overflow-hidden flex flex-col">
-                <div className="scada-header-bar px-3.5 py-2">
-                  <h2 className="text-xs font-bold text-cyan-200 uppercase tracking-wide">
-                    Live Telemetry Readouts
-                  </h2>
-                </div>
-
-                <div className="p-3 flex flex-col gap-2.5 flex-1 justify-between">
-                  {/* Card 1: Stator Temp */}
-                  <div className={`rounded-lg p-2.5 transition-all ${tempStyle.card}`}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          Stator Temp
-                        </span>
-                        {tempStyle.chip && (
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${tempStyle.chip.className}`}>
-                            {tempStyle.chip.label}
-                          </span>
-                        )}
-                      </div>
-                      <div className={`p-1.5 rounded ${tempStyle.icon}`}>
-                        <Thermometer className="h-3.5 w-3.5" />
-                      </div>
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-1.5">
-                      <span className={`text-2xl font-extrabold font-mono ${tempStyle.value}`}>
-                        {metrics ? metrics.temperature.toFixed(1) : '--.-'}
+              <div className="p-3 flex flex-col gap-2.5 flex-1 justify-between">
+                {/* Card 1: Stator Temp */}
+                <div className={`rounded-lg p-2.5 transition-all ${tempStyle.card}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Stator Temp
                       </span>
-                      <span className="text-xs text-slate-400">°C</span>
+                      {tempStyle.chip && (
+                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${tempStyle.chip.className}`}>
+                          {tempStyle.chip.label}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[10px] text-slate-400">Baseline: ~68.0 °C</div>
+                    <div className={`p-1.5 rounded ${tempStyle.icon}`}>
+                      <Thermometer className="h-3.5 w-3.5" />
+                    </div>
                   </div>
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className={`text-2xl font-extrabold font-mono ${tempStyle.value}`}>
+                      {metrics ? metrics.temperature.toFixed(1) : '--.-'}
+                    </span>
+                    <span className="text-xs text-slate-400">°C</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">Baseline: ~68.0 °C</div>
+                </div>
 
                   {/* Card 2: Vibration X / Peak XYZ */}
                   <div className={`rounded-lg p-2.5 transition-all ${vibStyle.card}`}>
@@ -700,7 +650,6 @@ export default function App() {
                   </div>
                 </div>
               </section>
-            </div>
 
             {/* Bottom Sub-panel: Motor & AI Info Matrix */}
             <section className="scada-panel rounded-xl overflow-hidden">
@@ -778,35 +727,6 @@ export default function App() {
         {/* ─── AI Neural Pipeline & Feature Extraction Inspector ───────────── */}
         <AIFeatureInspector packet={latestPacket} />
 
-        {/* ─── Interactive CLI Cheat-sheet for Thesis Defense ────────────── */}
-        <section id="cli-demo" className="scada-panel rounded-xl overflow-hidden">
-          <div className="scada-header-bar px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-cyan-100 font-bold text-xs sm:text-sm">
-              <Terminal className="h-4 w-4 text-cyan-300" />
-              Thesis Defense Demo: Trigger Anomaly Commands via Terminal (Or Use Workstation Pad Above)
-            </div>
-            <span className="text-[10px] font-mono text-cyan-300/80">simulator/inject_fault.py</span>
-          </div>
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono">
-            <div className="p-3 bg-[#04112b] border border-cyan-400/20 rounded-lg">
-              <div className="text-slate-400 font-sans text-[11px] mb-1">1. Bearing Scratch (Spike)</div>
-              <code className="text-cyan-300">python inject_fault.py --type spike</code>
-            </div>
-            <div className="p-3 bg-[#04112b] border border-amber-400/25 rounded-lg">
-              <div className="text-slate-400 font-sans text-[11px] mb-1">2. Overheating (Drift)</div>
-              <code className="text-amber-300">python inject_fault.py --type drift</code>
-            </div>
-            <div className="p-3 bg-[#04112b] border border-cyan-400/20 rounded-lg">
-              <div className="text-slate-400 font-sans text-[11px] mb-1">3. Mechanical Jam (Load)</div>
-              <code className="text-sky-300">python inject_fault.py --type jam</code>
-            </div>
-            <div className="p-3 bg-rose-950/35 border border-rose-500/45 rounded-lg">
-              <div className="text-rose-300 font-sans text-[11px] mb-1">4. Critical Multi-Fault (All Red)</div>
-              <code className="text-rose-300 font-bold">python inject_fault.py --type critical</code>
-            </div>
-          </div>
-        </section>
-
         {/* ─── Footer ────────────────────────────────────────────────────── */}
         <footer className="pt-2 pb-1 border-t border-cyan-400/20 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
           <div className="flex items-center gap-2">
@@ -816,6 +736,100 @@ export default function App() {
           <div className="text-cyan-200/70">Machine Learning Anomaly Detection for Industrial IoT Systems</div>
         </footer>
       </div>
+
+      {/* ─── Collapsible Right-Edge Tab & Drawer: Motor Status & Control ─── */}
+      <aside className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center">
+        <button
+          type="button"
+          aria-expanded={controlOpen}
+          aria-label="Toggle Motor Status & Control"
+          onClick={() => setControlOpen((prev) => !prev)}
+          className={`rounded-l-xl border border-r-0 px-2 py-3.5 flex flex-col items-center gap-2 cursor-pointer transition-all bg-[#05183b]/95 backdrop-blur-md hover:bg-[#082659] ${
+            isCritical
+              ? 'border-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.45)]'
+              : isWarning
+              ? 'border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)]'
+              : 'border-cyan-400/45 shadow-[-4px_0_18px_rgba(14,165,233,0.22)]'
+          }`}
+        >
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              isCritical
+                ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)] animate-pulse'
+                : isWarning
+                ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.9)]'
+                : 'bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.9)]'
+            }`}
+          />
+          <SlidersHorizontal className="h-4 w-4 text-cyan-300" />
+          <span className="[writing-mode:vertical-rl] text-[10px] font-bold tracking-widest uppercase text-cyan-200">
+            CONTROL
+          </span>
+          {controlOpen ? (
+            <ChevronRight className="h-3.5 w-3.5 text-cyan-300" />
+          ) : (
+            <ChevronLeft className="h-3.5 w-3.5 text-cyan-300" />
+          )}
+        </button>
+
+        {controlOpen && (
+          <section className="w-[290px] sm:w-[310px] max-h-[85vh] overflow-y-auto scada-panel !bg-[#04122d]/98 backdrop-blur-md rounded-l-xl rounded-r-none border-r-0 shadow-[-10px_0_32px_rgba(2,9,27,0.92)] flex flex-col justify-between">
+            <div className="scada-header-bar px-3.5 py-2.5 flex items-center justify-between">
+              <h2 className="text-xs font-bold text-cyan-200 uppercase tracking-wide flex items-center gap-1.5">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-300" />
+                Motor Status &amp; Control
+              </h2>
+              <button
+                type="button"
+                aria-label="Close control drawer"
+                onClick={() => setControlOpen(false)}
+                className="p-1 rounded hover:bg-cyan-500/20 text-cyan-200 cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 flex flex-col gap-3">
+              <div>
+                <StatusLed label="Gateway (:3001)" tone={gatewayLed.tone} stateText={gatewayLed.text} />
+                <StatusLed label="AI Engine (:8000)" tone={aiLed.tone} stateText={aiLed.text} />
+                <StatusLed label="Stator Thermal" tone={thermalLed.tone} stateText={thermalLed.text} />
+                <StatusLed label="Bearing Health" tone={bearingLed.tone} stateText={bearingLed.text} />
+                <StatusLed label="Phase Current" tone={currentLed.tone} stateText={currentLed.text} />
+                <StatusLed label="Rotor Velocity" tone={rpmLed.tone} stateText={rpmLed.text} />
+              </div>
+
+              <div className="pt-2.5 border-t border-cyan-400/20 flex flex-col gap-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/80">
+                  Fault Injection Pad (12s)
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {FAULT_BUTTONS.map((btn) => (
+                    <button
+                      key={btn.type}
+                      type="button"
+                      disabled={!isConnected}
+                      onClick={() => injectFault(btn.type, 12)}
+                      className={`px-2 py-1.5 rounded border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${btn.toneClass}`}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={!isConnected}
+                  onClick={() => resetSystem()}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-extrabold whitespace-nowrap shadow-[0_0_12px_rgba(34,211,238,0.3)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  Acknowledge &amp; Reset
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+      </aside>
     </div>
   );
 }
