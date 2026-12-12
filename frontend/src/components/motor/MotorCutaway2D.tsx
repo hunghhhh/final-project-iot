@@ -80,16 +80,16 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
 
   const bearingStroke =
     visual.bearingState === 'critical'
-      ? '#dc2626'
+      ? '#f43f5e'
       : visual.bearingState === 'warning'
-      ? '#d97706'
-      : '#64748b';
+      ? '#f59e0b'
+      : '#38bdf8';
   const bearingFill =
     visual.bearingState === 'critical'
       ? '#fecaca'
       : visual.bearingState === 'warning'
-      ? '#fef3c7'
-      : '#e2e8f0';
+      ? '#fde68a'
+      : '#cbd5e1';
   const windingOpacity = visual.overcurrent
     ? 0.95
     : visual.phaseLoss
@@ -98,10 +98,10 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
   const phaseLeadColor = (baseColor: string) =>
     visual.overcurrent ? '#dc2626' : visual.phaseLoss ? '#64748b' : baseColor;
   const levelColor = (level: MotorVisualState['thermalState'], normalColor: string) =>
-    level === 'critical' ? '#dc2626' : level === 'warning' ? '#d97706' : normalColor;
+    level === 'critical' ? '#fb7185' : level === 'warning' ? '#fbbf24' : normalColor;
 
   return (
-    <div className="h-full w-full flex items-center justify-center bg-slate-50 select-none">
+    <div className="h-full w-full flex items-center justify-center bg-transparent select-none">
       <svg
         viewBox="0 0 860 400"
         className="w-full h-full max-h-[410px]"
@@ -120,7 +120,7 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
         </defs>
 
         {/* Ground plinth */}
-        <rect x="195" y="336" width="490" height="14" rx="4" fill="#cbd5e1" />
+        <rect x="195" y="336" width="490" height="14" rx="4" fill="#1e3a5f" stroke="#38bdf8" strokeOpacity="0.35" strokeWidth="1" />
 
         <g ref={shakeGroupRef}>
           {/* Mounting Feet */}
@@ -195,7 +195,7 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
             strokeWidth="2.5"
           />
           {/* Cutaway Inner Cavity */}
-          <rect x="295" y="114" width="300" height="186" rx="8" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.5" />
+          <rect x="295" y="114" width="300" height="186" rx="8" fill="#061634" stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="1.5" />
 
           {/* Top & Bottom Stator Core Stacks */}
           <rect x="315" y="118" width="260" height="22" rx="3" fill="#64748b" />
@@ -282,15 +282,16 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
             width="139"
             height="146"
             rx="14"
-            fill="#e2e8f0"
-            fillOpacity="0.35"
-            stroke="#64748b"
+            fill="#0c244c"
+            fillOpacity="0.45"
+            stroke="#38bdf8"
+            strokeOpacity="0.55"
             strokeWidth="2"
             strokeDasharray="6 4"
           />
 
           {/* Coaxial Cooling Fan Impeller (Contained inside guard cowl around center FAN_CX, FAN_CY) */}
-          <circle cx={FAN_CX} cy={FAN_CY} r="52" fill="#1e293b" opacity="0.12" />
+          <circle cx={FAN_CX} cy={FAN_CY} r="52" fill="#38bdf8" opacity="0.10" />
           <g ref={fanRef}>
             {Array.from({ length: 8 }).map((_, idx) => (
               <g key={idx} transform={`rotate(${idx * 45} ${FAN_CX} ${FAN_CY})`}>
@@ -308,32 +309,32 @@ export function MotorCutaway2D({ visual, hasTelemetry }: MotorCutaway2DProps) {
         </g>
 
         {/* Engineering Component Callouts for Non-Specialists */}
-        <g fontSize="11" fontWeight="600" fill="#334155">
+        <g fontSize="11" fontWeight="600" fill="#e2e8f0">
           {/* Cooling Fan */}
-          <line x1={FAN_CX - 26} y1="142" x2="105" y2="95" stroke="#64748b" strokeDasharray="3 3" />
+          <line x1={FAN_CX - 26} y1="142" x2="105" y2="95" stroke="#38bdf8" strokeOpacity="0.55" strokeDasharray="3 3" />
           <text x="100" y="88" textAnchor="end">Cooling Fan</text>
-          <text x="100" y="102" textAnchor="end" fontSize="10" fill={levelColor(visual.rpmState, '#2563eb')}>
+          <text x="100" y="102" textAnchor="end" fontSize="10" fill={levelColor(visual.rpmState, '#38bdf8')}>
             {hasTelemetry ? `${visual.rpm.toFixed(0)} RPM` : '----'}
           </text>
 
           {/* Rear Bearing */}
-          <line x1="260" y1="186" x2="215" y2="75" stroke="#64748b" strokeDasharray="3 3" />
+          <line x1="260" y1="186" x2="215" y2="75" stroke="#38bdf8" strokeOpacity="0.55" strokeDasharray="3 3" />
           <text x="210" y="68" textAnchor="end">Rear Bearing</text>
-          <text x="210" y="82" textAnchor="end" fontSize="10" fill={levelColor(visual.bearingState, '#475569')}>
+          <text x="210" y="82" textAnchor="end" fontSize="10" fill={levelColor(visual.bearingState, '#cbd5e1')}>
             {hasTelemetry ? `${visual.vibration.toFixed(2)} mm/s` : '--.--'}
           </text>
 
           {/* Stator Windings */}
-          <line x1="574" y1="122" x2="660" y2="75" stroke="#64748b" strokeDasharray="3 3" />
+          <line x1="574" y1="122" x2="660" y2="75" stroke="#38bdf8" strokeOpacity="0.55" strokeDasharray="3 3" />
           <text x="666" y="68" textAnchor="start">Stator Windings</text>
-          <text x="666" y="82" textAnchor="start" fontSize="10" fill={levelColor(visual.thermalState, '#475569')}>
+          <text x="666" y="82" textAnchor="start" fontSize="10" fill={levelColor(visual.thermalState, '#cbd5e1')}>
             {hasTelemetry ? `${visual.temperature.toFixed(1)} °C` : '--.-'}
           </text>
 
           {/* Drive Shaft */}
-          <line x1="700" y1="215" x2="755" y2="215" stroke="#64748b" strokeDasharray="3 3" />
+          <line x1="700" y1="215" x2="755" y2="215" stroke="#38bdf8" strokeOpacity="0.55" strokeDasharray="3 3" />
           <text x="760" y="211" textAnchor="start">Drive Shaft</text>
-          <text x="760" y="225" textAnchor="start" fontSize="10" fill={levelColor(visual.rpmState, '#475569')}>
+          <text x="760" y="225" textAnchor="start" fontSize="10" fill={levelColor(visual.rpmState, '#94a3b8')}>
             {visual.rpmState === 'critical'
               ? 'ROTOR JAM / STALL'
               : visual.rpmState === 'warning'

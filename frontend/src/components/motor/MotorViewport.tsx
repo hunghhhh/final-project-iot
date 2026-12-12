@@ -10,9 +10,9 @@ interface MotorViewportProps {
 }
 
 const PHASES = [
-  { label: 'Phase U', className: 'bg-blue-600' },
-  { label: 'Phase V', className: 'bg-amber-600' },
-  { label: 'Phase W', className: 'bg-teal-700' },
+  { label: 'Phase U', className: 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]' },
+  { label: 'Phase V', className: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]' },
+  { label: 'Phase W', className: 'bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.6)]' },
 ];
 
 export function MotorViewport({ packet, connected }: MotorViewportProps) {
@@ -24,49 +24,49 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
 
   const visual = mapTelemetry(packet);
   const hasTelemetry = packet !== null;
-  const sectionFrame = visual.criticalAlarm
-    ? 'border-rose-500 ring-2 ring-rose-500/20'
+  const panelAlarm = visual.criticalAlarm
+    ? '!border-rose-500 shadow-[0_0_28px_rgba(244,63,94,0.3)]'
     : visual.warningAlarm
-    ? 'border-amber-400 ring-1 ring-amber-400/25'
-    : 'border-slate-200/80';
-  const viewportFrame = visual.criticalAlarm
-    ? 'border-rose-400'
-    : visual.warningAlarm
-    ? 'border-amber-300'
-    : 'border-slate-200';
+    ? '!border-amber-400 shadow-[0_0_22px_rgba(245,158,11,0.22)]'
+    : '';
   const metricColor = (level: AlarmLevel) =>
     level === 'critical'
-      ? 'text-rose-600 font-extrabold'
+      ? 'text-rose-400 font-extrabold'
       : level === 'warning'
-      ? 'text-amber-600 font-bold'
-      : 'font-semibold text-slate-900';
+      ? 'text-amber-400 font-bold'
+      : 'font-semibold text-cyan-200';
 
   return (
-    <section className={`bg-white border shadow-sm rounded-2xl p-5 transition-colors ${sectionFrame}`}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-4">
+    <section className={`scada-panel rounded-xl overflow-hidden flex flex-col h-full transition-all ${panelAlarm}`}>
+      <div className="scada-header-bar px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-bold text-slate-900">3-Phase Induction Motor</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Live shaft, housing temperature, bearing vibration, and stator current from the telemetry stream
+          <h2 className="text-sm font-bold text-cyan-200 tracking-wide">
+            3-Phase Induction Motor — Live Digital Twin
+          </h2>
+          <p className="text-[11px] text-slate-400">
+            Live shaft velocity, stator thermal state, bearing shock, and 3-phase current flow
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             {PHASES.map((phase) => (
-              <span key={phase.label} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-                <span className={`h-2.5 w-2.5 rounded-full ${phase.className}`} />
+              <span key={phase.label} className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+                <span className={`h-2 w-2 rounded-full ${phase.className}`} />
                 {phase.label}
               </span>
             ))}
           </div>
 
-          <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs font-semibold">
+          <div className="flex bg-[#030e26] p-0.5 rounded-lg border border-cyan-400/30 text-[11px] font-semibold">
             <button
               type="button"
               aria-pressed={viewMode === '3d'}
               onClick={() => setViewMode('3d')}
               className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                viewMode === '3d' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                viewMode === '3d'
+                  ? 'bg-cyan-500 text-slate-950 font-bold shadow-[0_0_12px_rgba(34,211,238,0.45)]'
+                  : 'text-cyan-200/75 hover:text-white'
               }`}
             >
               3D Model
@@ -76,7 +76,9 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
               aria-pressed={viewMode === '2d'}
               onClick={() => setViewMode('2d')}
               className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                viewMode === '2d' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                viewMode === '2d'
+                  ? 'bg-cyan-500 text-slate-950 font-bold shadow-[0_0_12px_rgba(34,211,238,0.45)]'
+                  : 'text-cyan-200/75 hover:text-white'
               }`}
             >
               2D Cutaway (Eco)
@@ -85,14 +87,14 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
         </div>
       </div>
 
-      <div className={`relative h-[420px] w-full overflow-hidden rounded-xl border bg-slate-50 ${viewportFrame}`}>
+      <div className="relative flex-1 min-h-[380px] xl:min-h-[430px] w-full overflow-hidden bg-[radial-gradient(circle_at_center,_#0b295e_0%,_#030d24_72%)]">
         {viewMode === '3d' ? (
           <div ref={containerRef} className="absolute inset-0" />
         ) : (
           <MotorCutaway2D visual={visual} hasTelemetry={hasTelemetry} />
         )}
 
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-2">
+        <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1.5">
           <StatusPill
             label={connected && hasTelemetry ? 'LIVE TELEMETRY' : 'WAITING FOR TELEMETRY'}
             tone={connected && hasTelemetry ? 'blue' : 'slate'}
@@ -120,27 +122,27 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
           )}
         </div>
 
-        <dl className="pointer-events-none absolute bottom-3 right-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white/90 px-3 py-2 text-[11px] text-slate-600 shadow-sm">
+        <dl className="pointer-events-none absolute bottom-3 right-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg border border-cyan-400/30 bg-[#030e26]/85 px-3 py-2 text-[11px] text-slate-300 backdrop-blur-sm">
           <dt>Shaft</dt>
-          <dd className={`text-right ${metricColor(visual.rpmState)}`}>
+          <dd className={`text-right font-mono ${metricColor(visual.rpmState)}`}>
             {hasTelemetry ? `${visual.rpm.toFixed(0)} RPM` : '----'}
           </dd>
           <dt>Stator</dt>
-          <dd className={`text-right ${metricColor(visual.thermalState)}`}>
+          <dd className={`text-right font-mono ${metricColor(visual.thermalState)}`}>
             {hasTelemetry ? `${visual.temperature.toFixed(1)} °C` : '--.-'}
           </dd>
           <dt>Current</dt>
-          <dd className={`text-right ${metricColor(visual.currentState)}`}>
+          <dd className={`text-right font-mono ${metricColor(visual.currentState)}`}>
             {hasTelemetry ? `${visual.current.toFixed(1)} A` : '--.-'}
           </dd>
           <dt>Vibration</dt>
-          <dd className={`text-right ${metricColor(visual.bearingState)}`}>
+          <dd className={`text-right font-mono ${metricColor(visual.bearingState)}`}>
             {hasTelemetry ? `${visual.vibration.toFixed(2)} mm/s` : '--.--'}
           </dd>
         </dl>
       </div>
 
-      <p className="mt-3 text-xs text-slate-500">
+      <p className="px-4 py-2 text-[11px] text-cyan-200/70 border-t border-cyan-400/15 bg-[#030e26]/70">
         {viewMode === '3d'
           ? 'Drag to orbit, scroll to zoom. Live physics: U/V/W feeder pulses accelerate & blaze gold-white on current surge; fan drags/stutters on overload RPM drop; housing turns red on overheat; bearings flash red on shock.'
           : '2D Cutaway (Eco): Zero-GPU schematic showing live animated U/V/W current flow, stator temperature, bearing shockwaves, and fan/shaft RPM.'}
@@ -151,14 +153,14 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
 
 function StatusPill({ label, tone }: { label: string; tone: 'blue' | 'amber' | 'red' | 'slate' }) {
   const toneClass = {
-    blue: 'bg-blue-600 text-white',
-    amber: 'bg-amber-600 text-white',
-    red: 'bg-red-600 text-white',
-    slate: 'bg-slate-200 text-slate-700',
+    blue: 'bg-cyan-500/90 text-slate-950',
+    amber: 'bg-amber-500 text-slate-950',
+    red: 'bg-rose-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.5)]',
+    slate: 'bg-slate-800/90 text-slate-300 border border-slate-600',
   }[tone];
 
   return (
-    <span className={`w-fit rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide ${toneClass}`}>
+    <span className={`w-fit rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide ${toneClass}`}>
       {label}
     </span>
   );

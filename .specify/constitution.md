@@ -12,7 +12,7 @@
 ## 2. Architecture Constraints
 - **IoT Edge Simulation:** Runs via Python (`simulator/`), maintains a constant sampling rate (default: 500ms, 2 Hz), and emulates realistic physical dynamics (rotation harmonics $\omega = 2\pi f$ + Gaussian noise $\mathcal{N}(0, \sigma^2)$).
 - **Gateway & Data Persistence:** Node.js Fastify backend (`backend/`), bidirectional Socket.IO, and Prisma ORM targeting SQLite for demo efficiency, designed for zero-config PostgreSQL migration.
-- **SCADA Web Dashboard:** React 19 (`frontend/`), TypeScript, Vite, and TailwindCSS v4 with a clean, high-contrast industrial palette (Crisp White background, Industrial Blue & Amber Warning accents).
+- **SCADA Web Dashboard:** React 19 (`frontend/`), TypeScript, Vite, Three.js, and TailwindCSS v4 featuring a Dark Navy Control-Room SCADA Workstation palette (midnight navy surfaces, cyan glow borders, amber warning & crimson critical LEDs/accents, keeping all alarms inline per ANSI/ISA-101).
 - **AI Brain Subsystem:** Decoupled Python microservice (`ai-engine/`) executing multi-variate unsupervised anomaly detection (Isolation Forest for transient spikes, LSTM Autoencoder for temporal drift).
 
 ## 3. Ground Truth & Anomaly Verification Protocol

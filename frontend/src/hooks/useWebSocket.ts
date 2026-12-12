@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
-import type { SensorPacket } from '../types/iot';
+import type { InjectedFault, SensorPacket } from '../types/iot';
 
 const WS_GATEWAY_URL = 'http://localhost:3001';
 const MAX_HISTORY = 40; // Maintain last 40 time-series points for realtime chart
@@ -55,10 +55,18 @@ export function useWebSocket() {
     }
   };
 
+  // Trigger simulated fault directly from workstation control pad
+  const injectFault = (type: InjectedFault['type'], duration = 12) => {
+    if (socketRef.current) {
+      socketRef.current.emit('simulator:fault_command', { type, duration });
+    }
+  };
+
   return {
     isConnected,
     latestPacket,
     streamHistory,
     resetSystem,
+    injectFault,
   };
 }

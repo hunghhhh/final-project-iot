@@ -19,11 +19,11 @@ export function useMotorScene(
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
+      alpha: true,
       powerPreference: 'low-power',
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.setClearColor(0xf8fafc, 1);
+    renderer.setClearColor(0x000000, 0);
     renderer.shadowMap.enabled = false;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.display = 'block';
@@ -45,11 +45,11 @@ export function useMotorScene(
     controls.minPolarAngle = 0.35;
     controls.maxPolarAngle = Math.PI * 0.52;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 1.45));
-    const key = new THREE.DirectionalLight(0xffffff, 1.85);
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0b1f44, 1.55));
+    const key = new THREE.DirectionalLight(0xffffff, 2.1);
     key.position.set(4, 7, 5);
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xdbeafe, 0.85);
+    const fill = new THREE.DirectionalLight(0x38bdf8, 1.15);
     fill.position.set(-5, 3, -2);
     scene.add(fill);
 
@@ -71,6 +71,7 @@ export function useMotorScene(
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
+      renderer.render(scene, camera);
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -433,9 +434,9 @@ function buildMotor(disposables: Array<{ dispose: () => void }>): MotorRig {
   rotor.add(keyway);
 
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 2.15), new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.85,
-    metalness: 0.02,
+    color: 0x0c2348,
+    roughness: 0.55,
+    metalness: 0.45,
   }));
   plinth.position.y = -1.22;
   root.add(plinth);
@@ -507,8 +508,8 @@ function makeShadowTexture(): THREE.CanvasTexture {
   const context = canvas.getContext('2d');
   if (context) {
     const gradient = context.createRadialGradient(64, 64, 8, 64, 64, 64);
-    gradient.addColorStop(0, 'rgba(15, 23, 42, 0.28)');
-    gradient.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    gradient.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
     context.fillStyle = gradient;
     context.fillRect(0, 0, 128, 128);
   }

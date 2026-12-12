@@ -3,3 +3,40 @@
 :root {
   color-scheme: dark;
 }
+
+body {
+  background-color: #02091b;
+  color: #e2e8f0;
+  margin: 0;
+}
+
+.scada-bg {
+  background-color: #02091b;
+  background-image:
+    radial-gradient(circle at 50% 25%, rgba(14, 165, 233, 0.16), transparent 55%),
+    linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 36px 36px, 36px 36px;
+}
+
+.scada-panel {
+  background: linear-gradient(180deg, rgba(6, 23, 56, 0.94) 0%, rgba(3, 13, 35, 0.96) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow:
+    0 0 24px rgba(14, 165, 233, 0.08),
+    inset 0 1px 0 rgba(125, 211, 252, 0.14);
+}
+
+.scada-header-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(8, 47, 73, 0.65) 0%,
+    rgba(12, 74, 110, 0.55) 50%,
+    rgba(8, 47, 73, 0.65) 100%
+  );
+  border-bottom: 1px solid rgba(56, 189, 248, 0.26);
+}
+
+.scada-trapezoid {
+  clip-path: polygon(0 0, 100% 0, 94% 100%, 6% 100%);
+}
