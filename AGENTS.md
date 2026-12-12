@@ -27,7 +27,7 @@ Read these documents before making architectural or thesis-related changes:
   * Converse/explain to the user in **Vietnamese** when the user prompts in Vietnamese.
 * **UI Palette Rule:** Dark Navy Control-Room SCADA Workstation theme (`#02091b` navy backdrop, translucent `.scada-panel` cards with glowing cyan borders, emerald nominal LEDs, amber `#fbbf24` warnings, and rose `#f43f5e` critical alarms). Follows ANSI/ISA-101 inline alarm presentation (keep operator on main dashboard instead of redirecting to a full-screen blocker).
 * **React 19 Warning:** `frontend/package.json` uses **`react@^19.0.0`** and **`vite@^6.1.0`**. Avoid `@react-three/fiber` v8 peer dependency conflicts if building 3D visuals; prefer **vanilla `three` mounted to a `<canvas>` ref**.
-* **One-Command Launcher:** `start_all.bat` starts all 4 processes (AI Engine `:8000`, Backend `:3001`, Frontend `:5173`, Simulator).
+* **One-Command Launcher:** `start_all.bat` cleans stale listeners on `:8000`/`:3001`/`:5173`, waits for `:8000/health`, and launches all 4 processes (AI Engine `:8000`, Backend `:3001`, Frontend `:5173`, Simulator); `stop_all.bat` cleanly shuts down all 4 components.
 * **Do NOT auto-inject faults in `simulator/main.py`:** Faults must remain strictly CLI-triggered via `simulator/inject_fault.py`.
 
 ---
@@ -36,7 +36,7 @@ Read these documents before making architectural or thesis-related changes:
 
 ### A. Edge Simulator (`simulator/`)
 * `simulator/main.py`: Python 3.11 + `python-socketio`. Streams raw physical telemetry only (6 metrics + ground-truth `fault` metadata, **zero simulated `anomalyScore`**) every `0.5s` (`2 Hz`) to `http://localhost:3001` (`/ws`, event `sensor:data`) calibrated to CWRU healthy baseline (`temperature=68.01`, `vibration_x=0.735`, `vibration_y=0.674`, `vibration_z=1.331`, `current=12.39`, `rpm=1796.9`). Listens for `simulator:trigger_fault` and `simulator:reset`.
-* `simulator/inject_fault.py`: CLI tool (`--type spike|drift|jam|flatline|critical --duration 12`) emitting `simulator:fault_command`.
+* `simulator/inject_fault.py`: CLI tool (`--type spike|drift|jam|flatline|critical --duration 12`) emitting `simulator:fault_command` with a `0.35s` post-emit flush delay before disconnect.
 
 ### B. AI Inference Engine (`ai-engine/`)
 * **Dataset:** `ai-engine/data/` contains CWRU `.mat` files (`normal.mat` / 97.mat @ 1797 RPM, `inner_race_fault.mat` / 105.mat @ 1772 RPM, `outer_race_fault.mat` / 130.mat @ 1750 RPM) processed by `extract_full_cwru.py` into `cwru_full_dataset.csv` (`1,892` samples: `949` normal, `473` outer_race_fault, `470` inner_race_fault).
@@ -57,9 +57,9 @@ Read these documents before making architectural or thesis-related changes:
 ### C. Backend Gateway (`backend/`)
 * `backend/src/index.ts`: Node.js + TypeScript + Fastify + Socket.IO (`/ws`, port **`3001`**) + Prisma ORM (`prisma/schema.prisma` -> SQLite `prisma/dev.db`).
 * Note: Socket.IO attaches directly to `fastify.server` (do NOT wrap with `http.createServer(fastify.server)`, which previously broke HTTP `/api/*` routes).
-* On `sensor:data`: strips any client-supplied AI fields, queries `POST http://127.0.0.1:8000/api/predict` (`250ms` timeout), sets `packet.aiOnline = true` (with real `anomalyScore` + `aiDiagnostics`) or `packet.aiOnline = false` when unreachable (zero fallback score), stores `SensorReading`, persists `Alert` when `isAnomaly && anomalyScore >= 0.80` (rate-limited `1 / 3s`), and broadcasts `dashboard:update`.
+* On `sensor:data`: validates finite 6-channel telemetry, strips any client AI fields, queries `POST http://127.0.0.1:8000/api/predict` (`250ms` timeout), sets `packet.aiOnline = true` (with real `anomalyScore` + `aiDiagnostics`) or `packet.aiOnline = false` when unreachable (zero fallback score), broadcasts `dashboard:update` immediately, asynchronously persists `SensorReading` (pruning older rows beyond `5,000` entries every `100` writes), and stores `Alert` when `isAnomaly && anomalyScore >= 0.80` (rate-limited `1 / 3s`).
 * HTTP routes: `/health` (probes AI `:8000` health and reports `aiOnline`), `/api/devices`, `/api/alerts` (latest 50 alerts), `/api/emergency/reset`.
-* On `system:reset_request` (WebSocket): calls `POST /api/reset` on AI Engine and emits `simulator:reset` + `system:reset`.
+* On `system:reset_request` / `POST /api/emergency/reset`: calls `POST /api/reset` on AI Engine (`?device_id=` query parity) and emits `simulator:reset` + `system:reset`. Clean `SIGINT`/`SIGTERM` shutdown closes Socket.IO, Fastify, and Prisma.
 * Seeded DB (`backend/src/seed.ts`): 3 devices (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`).
 
 ### D. Frontend SCADA Dashboard (`frontend/`)
@@ -70,8 +70,7 @@ Read these documents before making architectural or thesis-related changes:
   * `useMotorScene.ts`: Vanilla `three` (`0.187.0`, low-power WebGL, disabled shadow maps, DPR capped at `1.5`, auto-pauses when tab hidden or in 2D Eco mode) cutaway motor with coaxial 8-blade pitched cooling fan inside a solid rear guard torus & struts, pulsing red/amber bearings, terminal-box front nameplate (`1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`), rotor, and 3-phase U/V/W windings that flash red on overcurrent or go dark slate on phase/sensor loss.
   * `MotorCutaway2D.tsx`: Zero-GPU animated SVG cross-section schematic reacting identically to bearing shockwaves, thermal housing colors, overcurrent leads/coils, and speed drops.
   * `mapTelemetry.ts`: Translates live telemetry (`rpm`, `temperature`, `current`, `vibration_x/y/z`, `anomalyScore`) into physical states (`shaftOmega`, `shake`, `housingColor`, `thermalState`, `bearingState`, `currentState`, `rpmState`, `criticalAlarm`, `warningAlarm`) without freezing shaft rotation or vibration shake on high anomaly scores.
-* `frontend/src/components/AIFeatureInspector.tsx`: 3-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts`).
-* `frontend/src/components/EmergencyPage.tsx`: Legacy full-screen red page (retained on disk but no longer triggered in `App.tsx` per ISA-101 inline alarm UX).
+* `frontend/src/components/AIFeatureInspector.tsx`: 3-tab inspector (`Feature Vectors` with live Z-score status `NOMINAL <= 2σ` / `WARNING 2–3.5σ` / `CRITICAL > 3.5σ`, `Dual-Model State`, `Alert History` fetched via `GET /api/alerts`). (Unused legacy `EmergencyPage.tsx` and `ai-engine/training/train.py` removed.)
 
 ---
 
@@ -91,7 +90,7 @@ Read these documents before making architectural or thesis-related changes:
 
 ### Priority 2 — Audited Technical Gaps (Wait for User Confirmation Before Changing Remaining Items)
 1. **Hybrid Dataset Disclosure:** `vibration_x/y/z` come from real CWRU `.mat` accelerometer files, whereas `temperature`, `current`, and `rpm` in `extract_full_cwru.py` are physically correlated synthetic values (CWRU lacks thermal/current sensors). Must be stated transparently in thesis Ch. 5/6.
-2. **RPM Baseline Alignment (Partially Fixed):** `frontend/src/App.tsx` now displays **`Synchronous: 1800 RPM (60 Hz)`** and `useMotorScene.ts` nameplate reflects `1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`, matching Simulator & CWRU `StandardScaler` (`1796.9 / 1797 RPM`). Only legacy `ai-engine/training/train.py` still references `1450 RPM` (unused for runtime CWRU inference).
+2. **RPM Baseline Alignment (`Fixed`):** `frontend/src/App.tsx` displays **`Synchronous: 1800 RPM (60 Hz)`** and `useMotorScene.ts` nameplate reflects `1.5 kW 460 V 60 Hz / 1797 RPM 12.4 A`, matching Simulator & CWRU `StandardScaler` (`1796.9 / 1797 RPM`), and legacy synthetic `train.py` (`1450 RPM`) has been removed.
 3. **Simulator `anomalyScore` Fallback Risk (`Fixed`):** Removed synthetic `anomalyScore` generation from `simulator/main.py`. `backend/src/index.ts` strips any client AI fields and explicitly emits `aiOnline: false` when `:8000` is offline/times out; `App.tsx` and `AIFeatureInspector.tsx` display explicit `AI ENGINE OFFLINE (:8000)` badges/banners while keeping physical sensor monitoring operational.
 4. **Hardware Interlock Scope:** Emergency shutdown is currently **software/UI + simulator reset only** (no physical PLC/relay hardware — documented as Future Work in Ch. 6/7).
 5. **Per-Fault-Type Evaluation & IF Calibration (`Fixed`):** Calibrated Isolation Forest threshold to `iso_model.offset_` (`-0.5509`) in both `ai-engine/api/main.py` and `ai-engine/training/benchmark.py`, and evaluated Isolation Forest, LSTM Autoencoder, and Dual-Tier Ensemble across all 8 fault scenarios (`inner_race_fault`, `outer_race_fault`, `spike`, `drift`, `jam`, `flatline`, `critical`, `Transient Micro-Shock (1-frame)`) with latency (`mean` & `P95`) and detection delay metrics.

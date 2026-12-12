@@ -5,11 +5,12 @@ Usage:
   python inject_fault.py --type drift      (Gradual overheating / dry friction)
   python inject_fault.py --type jam        (Mechanical jamming / current surge)
   python inject_fault.py --type flatline   (Sensor hardware failure / cable disconnect)
-  python inject_fault.py --type critical   (Catastrophic failure - triggers Web Emergency Page)
+  python inject_fault.py --type critical   (Catastrophic multi-channel failure)
 """
 
 import argparse
 import sys
+import time
 import socketio
 
 SERVER_URL = "http://localhost:3001"
@@ -51,6 +52,7 @@ def main():
         "type": args.type,
         "duration": args.duration
     })
+    time.sleep(0.35)
 
     print(f">> Command dispatched successfully to IoT Gateway!")
     print(">> Watch your Web Dashboard update in real-time.")

@@ -67,8 +67,46 @@ export const prisma = new PrismaClient();
 const fastify = Fastify({ logger: false });
 
 const AI_ENGINE_URL = process.env.AI_ENGINE_URL || "http://127.0.0.1:8000";
+const ALLOWED_FAULTS = new Set(["spike", "drift", "jam", "flatline", "critical"]);
+const MAX_SENSOR_READINGS = 5000;
+const PRUNE_EVERY_N_PACKETS = 100;
+
 const lastAlertTime: Record<string, number> = {};
 let lastAiOfflineLog = 0;
+let readingWriteCount = 0;
+let pruningInProgress = false;
+
+function isValidTelemetryPacket(packet: unknown): packet is SensorPacket {
+  if (!packet || typeof packet !== "object") return false;
+  const p = packet as Record<string, unknown>;
+  if (typeof p.deviceId !== "string" || p.deviceId.trim().length === 0) return false;
+  if (!p.metrics || typeof p.metrics !== "object") return false;
+  const m = p.metrics as Record<string, unknown>;
+  const keys = ["temperature", "vibration_x", "vibration_y", "vibration_z", "current", "rpm"] as const;
+  return keys.every((k) => typeof m[k] === "number" && Number.isFinite(m[k]));
+}
+
+async function pruneOldSensorReadings(): Promise<void> {
+  if (pruningInProgress) return;
+  pruningInProgress = true;
+  try {
+    const cutoff = await prisma.sensorReading.findMany({
+      orderBy: { timestamp: "desc" },
+      skip: MAX_SENSOR_READINGS,
+      take: 1,
+      select: { timestamp: true },
+    });
+    if (cutoff.length > 0) {
+      await prisma.sensorReading.deleteMany({
+        where: { timestamp: { lte: cutoff[0].timestamp } },
+      });
+    }
+  } catch {
+    // Never disrupt live stream throughput on background DB maintenance
+  } finally {
+    pruningInProgress = false;
+  }
+}
 
 /**
  * Real-time HTTP Query to Python AI Inference Microservice (FastAPI Port 8000)
@@ -105,11 +143,16 @@ async function queryAIEngine(packet: SensorPacket): Promise<AIPredictResponse | 
  */
 async function resetAIEngine(deviceId?: string) {
   try {
-    await fetch(`${AI_ENGINE_URL}/api/reset`, {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 500);
+    const url = deviceId
+      ? `${AI_ENGINE_URL}/api/reset?device_id=${encodeURIComponent(deviceId)}`
+      : `${AI_ENGINE_URL}/api/reset`;
+    await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_id: deviceId }),
+      signal: controller.signal,
     });
+    clearTimeout(timeout);
   } catch {
     // Graceful ignore
   }
@@ -176,8 +219,11 @@ async function bootstrap() {
 
   io.on("connection", (socket) => {
     // 1. Telemetry stream from IoT Simulator
-    socket.on("sensor:data", async (packet: SensorPacket) => {
+    socket.on("sensor:data", async (rawPacket: unknown) => {
       try {
+        if (!isValidTelemetryPacket(rawPacket)) return;
+        const packet = rawPacket;
+
         // Strip any client-provided AI fields so scores originate strictly from the AI Engine
         delete packet.anomalyScore;
         delete packet.aiDiagnostics;
@@ -229,32 +275,46 @@ async function bootstrap() {
           }
         }
 
-        // Persist time-series reading to database
-        await prisma.sensorReading.create({
-          data: {
-            deviceId: packet.deviceId,
-            temperature: packet.metrics.temperature,
-            vibrationX: packet.metrics.vibration_x,
-            vibrationY: packet.metrics.vibration_y,
-            vibrationZ: packet.metrics.vibration_z,
-            current: packet.metrics.current,
-            rpm: packet.metrics.rpm,
-            faultInjected: packet.fault?.injected ?? false,
-            faultType: packet.fault?.type ?? null,
-          },
-        });
-
-        // Broadcast enriched packet (with real AI score) to React frontend
+        // Broadcast live telemetry immediately so SQLite locks or unknown device FKs never drop frames
         io.emit("dashboard:update", packet);
+
+        // Persist time-series reading asynchronously and prune table size periodically
+        prisma.sensorReading
+          .create({
+            data: {
+              deviceId: packet.deviceId,
+              temperature: packet.metrics.temperature,
+              vibrationX: packet.metrics.vibration_x,
+              vibrationY: packet.metrics.vibration_y,
+              vibrationZ: packet.metrics.vibration_z,
+              current: packet.metrics.current,
+              rpm: packet.metrics.rpm,
+              faultInjected: packet.fault?.injected ?? false,
+              faultType: packet.fault?.type ?? null,
+            },
+          })
+          .then(() => {
+            readingWriteCount += 1;
+            if (readingWriteCount >= PRUNE_EVERY_N_PACKETS) {
+              readingWriteCount = 0;
+              void pruneOldSensorReadings();
+            }
+          })
+          .catch(() => {});
       } catch {
         // Ignored in stream throughput
       }
     });
 
-    // 2. Fault injection command from CLI tool (inject_fault.py)
-    socket.on("simulator:fault_command", (data: { type: string; duration: number }) => {
-      console.log(`[GATEWAY] Dispatching fault command to simulator: ${data.type}`);
-      io.emit("simulator:trigger_fault", data);
+    // 2. Fault injection command from CLI tool (inject_fault.py) or SCADA Control Drawer
+    socket.on("simulator:fault_command", (data: { type?: unknown; duration?: unknown }) => {
+      if (!data || typeof data.type !== "string" || !ALLOWED_FAULTS.has(data.type)) return;
+      const rawDuration = typeof data.duration === "number" && Number.isFinite(data.duration)
+        ? Math.round(data.duration)
+        : 12;
+      const duration = Math.min(120, Math.max(1, rawDuration));
+      console.log(`[GATEWAY] Dispatching fault command to simulator: ${data.type} (${duration}s)`);
+      io.emit("simulator:trigger_fault", { type: data.type, duration });
     });
 
     // 3. Reset command from Web UI button
@@ -275,6 +335,17 @@ async function bootstrap() {
   console.log(`📡 WebSocket hub ready on ws://localhost:${PORT}/ws`);
   console.log(`🤖 AI Engine Connected: ${AI_ENGINE_URL}`);
   console.log(`🗄️  Database: SQLite (prisma/dev.db)\n`);
+
+  const shutdown = async (signal: string) => {
+    console.log(`\n[GATEWAY] Received ${signal}. Shutting down gracefully...`);
+    io.close();
+    await fastify.close();
+    await prisma.$disconnect();
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 }
 
 bootstrap().catch((err) => {
