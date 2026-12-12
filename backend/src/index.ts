@@ -115,7 +115,7 @@ async function pruneOldSensorReadings(): Promise<void> {
 async function queryAIEngine(packet: SensorPacket): Promise<AIPredictResponse | null> {
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 250); // 250ms timeout
+    const timeout = setTimeout(() => controller.abort(), 400); // 400ms timeout for multi-motor fleet load
 
     const res = await fetch(`${AI_ENGINE_URL}/api/predict`, {
       method: "POST",
@@ -145,8 +145,9 @@ async function resetAIEngine(deviceId?: string) {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 500);
-    const url = deviceId
-      ? `${AI_ENGINE_URL}/api/reset?device_id=${encodeURIComponent(deviceId)}`
+    const normalized = deviceId && deviceId !== "ALL" ? deviceId : undefined;
+    const url = normalized
+      ? `${AI_ENGINE_URL}/api/reset?device_id=${encodeURIComponent(normalized)}`
       : `${AI_ENGINE_URL}/api/reset`;
     await fetch(url, {
       method: "POST",
@@ -190,13 +191,20 @@ async function bootstrap() {
   // Device routes
   fastify.get("/api/devices", async () => {
     return prisma.device.findMany({
-      orderBy: { createdAt: "desc" },
+      orderBy: { id: "asc" },
     });
   });
 
-  // Alert history route
-  fastify.get("/api/alerts", async () => {
+  // Alert history route (supports optional ?deviceId=...)
+  fastify.get("/api/alerts", async (request) => {
+    const query = (request.query ?? {}) as { deviceId?: unknown };
+    const deviceId =
+      typeof query.deviceId === "string" && query.deviceId.trim().length > 0 && query.deviceId !== "ALL"
+        ? query.deviceId.trim()
+        : undefined;
+
     return prisma.alert.findMany({
+      where: deviceId ? { deviceId } : undefined,
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -208,13 +216,25 @@ async function bootstrap() {
     path: "/ws",
   });
 
-  // Emergency reset endpoint
-  fastify.post("/api/emergency/reset", async () => {
-    console.log("[GATEWAY] Reset command received from HTTP, broadcasting to all...");
-    await resetAIEngine();
-    io.emit("simulator:reset", { timestamp: Date.now() });
-    io.emit("system:reset", { timestamp: Date.now() });
-    return { success: true, message: "System emergency state reset successfully." };
+  // Emergency reset endpoint (supports optional ?deviceId=... or JSON { deviceId })
+  fastify.post("/api/emergency/reset", async (request) => {
+    const query = (request.query ?? {}) as { deviceId?: unknown };
+    const body = (request.body ?? {}) as { deviceId?: unknown };
+    const rawDeviceId = typeof query.deviceId === "string" ? query.deviceId : body.deviceId;
+    const deviceId =
+      typeof rawDeviceId === "string" && rawDeviceId.trim().length > 0 && rawDeviceId !== "ALL"
+        ? rawDeviceId.trim()
+        : undefined;
+
+    console.log(`[GATEWAY] Reset command received from HTTP (${deviceId ?? "ALL"}), broadcasting...`);
+    await resetAIEngine(deviceId);
+    io.emit("simulator:reset", { deviceId, timestamp: Date.now() });
+    io.emit("system:reset", { deviceId, timestamp: Date.now() });
+    return {
+      success: true,
+      deviceId: deviceId ?? "ALL",
+      message: "System emergency state reset successfully.",
+    };
   });
 
   io.on("connection", (socket) => {
@@ -307,22 +327,28 @@ async function bootstrap() {
     });
 
     // 2. Fault injection command from CLI tool (inject_fault.py) or SCADA Control Drawer
-    socket.on("simulator:fault_command", (data: { type?: unknown; duration?: unknown }) => {
+    socket.on("simulator:fault_command", (data: { deviceId?: unknown; type?: unknown; duration?: unknown }) => {
       if (!data || typeof data.type !== "string" || !ALLOWED_FAULTS.has(data.type)) return;
       const rawDuration = typeof data.duration === "number" && Number.isFinite(data.duration)
         ? Math.round(data.duration)
         : 12;
       const duration = Math.min(120, Math.max(1, rawDuration));
-      console.log(`[GATEWAY] Dispatching fault command to simulator: ${data.type} (${duration}s)`);
-      io.emit("simulator:trigger_fault", { type: data.type, duration });
+      const deviceId =
+        typeof data.deviceId === "string" && data.deviceId.trim().length > 0
+          ? data.deviceId.trim()
+          : undefined;
+      console.log(`[GATEWAY] Dispatching fault command to simulator (${deviceId ?? "DEFAULT"}): ${data.type} (${duration}s)`);
+      io.emit("simulator:trigger_fault", { deviceId, type: data.type, duration });
     });
 
     // 3. Reset command from Web UI button
-    socket.on("system:reset_request", async () => {
-      console.log("[GATEWAY] Operator pressed Reset on Web Dashboard. Clearing all faults!");
-      await resetAIEngine();
-      io.emit("simulator:reset", { timestamp: Date.now() });
-      io.emit("system:reset", { timestamp: Date.now() });
+    socket.on("system:reset_request", async (data?: { deviceId?: unknown }) => {
+      const rawDeviceId = data && typeof data.deviceId === "string" ? data.deviceId.trim() : "";
+      const deviceId = rawDeviceId.length > 0 && rawDeviceId !== "ALL" ? rawDeviceId : undefined;
+      console.log(`[GATEWAY] Operator pressed Reset on Web Dashboard (${deviceId ?? "ALL"}).`);
+      await resetAIEngine(deviceId);
+      io.emit("simulator:reset", { deviceId, timestamp: Date.now() });
+      io.emit("system:reset", { deviceId, timestamp: Date.now() });
     });
   });
 

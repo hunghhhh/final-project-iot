@@ -1,7 +1,7 @@
 """
-IoT Motor Simulator - Industrial Sensor Stream Generator
+IoT Motor Simulator - Multi-Motor Industrial Sensor Stream Generator
 Thesis: Machine learning in anomaly detection for data streams of industrial IoT systems
-Emulates: ESP32 edge microcontroller with vibration, temperature, current, and RPM sensors
+Emulates: ESP32 edge microcontrollers streaming 3 industrial motor units at 2 Hz
 """
 
 import time
@@ -13,24 +13,58 @@ import socketio
 # ─── Configuration ────────────────────────────────────────────────────────────
 SERVER_URL = "http://localhost:3001"
 SOCKET_PATH = "/ws"
-DEVICE_ID = "MOTOR_INDUCTION_01"
-SAMPLING_INTERVAL = 0.5  # 500ms per packet (2 Hz)
+SAMPLING_INTERVAL = 0.5  # 500ms per packet per motor (2 Hz)
+
+# Subtle unit-to-unit baseline offsets kept within <= +/-0.35 sigma of CWRU 4-pole nominal baseline
+FLEET_CONFIG = [
+    {
+        "device_id": "MOTOR_INDUCTION_01",
+        "temp": 68.01,
+        "vib_x": 0.735,
+        "vib_y": 0.674,
+        "vib_z": 1.331,
+        "current": 12.39,
+        "rpm": 1796.9,
+        "t_offset": 0.0,
+    },
+    {
+        "device_id": "MOTOR_INDUCTION_02",
+        "temp": 68.12,
+        "vib_x": 0.744,
+        "vib_y": 0.682,
+        "vib_z": 1.352,
+        "current": 12.44,
+        "rpm": 1796.4,
+        "t_offset": 2.1,
+    },
+    {
+        "device_id": "PUMP_MOTOR_01",
+        "temp": 67.92,
+        "vib_x": 0.728,
+        "vib_y": 0.668,
+        "vib_z": 1.312,
+        "current": 12.33,
+        "rpm": 1797.5,
+        "t_offset": 4.2,
+    },
+]
 
 sio = socketio.Client(reconnection=True, reconnection_attempts=10, reconnection_delay=2)
 
+
 # ─── Simulator State ─────────────────────────────────────────────────────────
 class MotorSimulator:
-    def __init__(self, device_id: str):
-        self.device_id = device_id
-        self.t = 0.0  # Time step index
-        
-        # Nominal / Baseline operational parameters (Healthy Motor - CWRU Reliance 2HP Benchmark)
-        self.base_temp = 68.01      # deg C (CWRU mean: 68.01)
-        self.base_vib_x = 0.735     # mm/s (CWRU mean: 0.735)
-        self.base_vib_y = 0.674     # mm/s (CWRU mean: 0.674)
-        self.base_vib_z = 1.331     # mm/s (CWRU mean: 1.331)
-        self.base_current = 12.39   # Amperes (CWRU mean: 12.39)
-        self.base_rpm = 1796.9      # RPM (CWRU standard 4-pole synchronous baseline)
+    def __init__(self, cfg: dict):
+        self.device_id = cfg["device_id"]
+        self.t = float(cfg.get("t_offset", 0.0))
+
+        # Nominal / Baseline operational parameters calibrated to CWRU 4-pole 60 Hz benchmark
+        self.base_temp = float(cfg["temp"])
+        self.base_vib_x = float(cfg["vib_x"])
+        self.base_vib_y = float(cfg["vib_y"])
+        self.base_vib_z = float(cfg["vib_z"])
+        self.base_current = float(cfg["current"])
+        self.base_rpm = float(cfg["rpm"])
 
         # Active injected fault state
         self.active_fault = None  # None | "spike" | "drift" | "jam" | "flatline" | "critical"
@@ -39,22 +73,21 @@ class MotorSimulator:
 
     def trigger_fault(self, fault_type: str, duration_sec: int = 12):
         """Simulate a physical motor fault for evaluation & testing."""
-        print(f"\n[FAULT INJECTED VIA CLI] Activating: {fault_type.upper()} for {duration_sec}s")
+        print(f"\n[FAULT INJECTED] {self.device_id} -> {fault_type.upper()} for {duration_sec}s")
         self.active_fault = fault_type
-        self.fault_duration = int(duration_sec / SAMPLING_INTERVAL)
+        self.fault_duration = max(1, int(duration_sec / SAMPLING_INTERVAL))
 
     def reset(self):
         """Immediately clear all active faults and restore healthy baseline."""
-        print("\n[OPERATOR RESET] Restoring motor to healthy operating condition immediately.\n")
+        print(f"\n[OPERATOR RESET] {self.device_id} restored to healthy baseline.\n")
         self.active_fault = None
         self.fault_duration = 0
         self.drift_offset = 0.0
 
     def step(self):
         self.t += SAMPLING_INTERVAL
-        
+
         # 1. Base realistic telemetry physics (RMS Vibration Velocity, ISO 10816 baseline)
-        # Note: 500ms telemetry represents computed RMS velocity, not instantaneous sin wave
         temperature = self.base_temp + 0.1 * math.sin(self.t * 0.01) + random.gauss(0, 0.05)
         vib_x = self.base_vib_x + random.gauss(0, 0.02)
         vib_y = self.base_vib_y + random.gauss(0, 0.02)
@@ -71,13 +104,13 @@ class MotorSimulator:
             fault_metadata = {
                 "injected": True,
                 "type": self.active_fault,
-                "severity": severity
+                "severity": severity,
             }
 
             if self.active_fault == "spike":
                 vib_x += random.uniform(6.5, 11.5)
                 vib_z += random.uniform(5.5, 9.5)
-            
+
             elif self.active_fault == "drift":
                 self.drift_offset += 0.6
                 temperature += self.drift_offset
@@ -104,7 +137,7 @@ class MotorSimulator:
                 rpm -= random.uniform(600.0, 950.0)
 
             if self.fault_duration <= 0:
-                print("[FAULT CLEARED] Motor returning to nominal baseline.\n")
+                print(f"[FAULT CLEARED] {self.device_id} returning to nominal baseline.\n")
                 self.active_fault = None
                 self.drift_offset = 0.0
 
@@ -122,35 +155,56 @@ class MotorSimulator:
             "fault": fault_metadata,
         }
 
-simulator_instance = MotorSimulator(DEVICE_ID)
+
+simulators = {cfg["device_id"]: MotorSimulator(cfg) for cfg in FLEET_CONFIG}
+
 
 # ─── Socket.IO Events ─────────────────────────────────────────────────────────
 @sio.event
 def connect():
     print(f"[IoT Edge] Connected to Backend Gateway ({SERVER_URL})")
 
+
 @sio.event
 def disconnect():
     print("[IoT Edge] Disconnected from Gateway")
 
+
 @sio.on("simulator:trigger_fault")
 def on_trigger_fault(data):
+    if not isinstance(data, dict):
+        return
     fault_type = data.get("type", "spike")
-    duration = data.get("duration", 12)
-    simulator_instance.trigger_fault(fault_type, duration)
+    duration = int(data.get("duration", 12))
+    device_id = data.get("deviceId")
+
+    if device_id == "ALL":
+        for sim in simulators.values():
+            sim.trigger_fault(fault_type, duration)
+    else:
+        target = simulators.get(device_id or "MOTOR_INDUCTION_01")
+        if target:
+            target.trigger_fault(fault_type, duration)
+
 
 @sio.on("simulator:reset")
 def on_reset(data):
-    simulator_instance.reset()
+    device_id = data.get("deviceId") if isinstance(data, dict) else None
+    if device_id and device_id != "ALL" and device_id in simulators:
+        simulators[device_id].reset()
+    else:
+        for sim in simulators.values():
+            sim.reset()
+
 
 # ─── Main Streaming Loop ──────────────────────────────────────────────────────
 def main():
-    print("=" * 65)
-    print("Industrial IoT Motor Edge Simulator Starting...")
-    print(f"Device ID: {DEVICE_ID} (3-Phase Induction Motor)")
-    print(f"Sampling Rate: {SAMPLING_INTERVAL}s (2 readings/sec)")
-    print("Waiting for external commands via `python inject_fault.py`")
-    print("=" * 65)
+    print("=" * 72)
+    print("Industrial IoT Multi-Motor Edge Simulator Starting...")
+    print("Fleet Units: " + ", ".join(simulators.keys()))
+    print(f"Sampling Rate: {SAMPLING_INTERVAL}s (2 Hz per motor)")
+    print("Waiting for commands via `python inject_fault.py` or SCADA Control Drawer")
+    print("=" * 72)
 
     try:
         sio.connect(SERVER_URL, socketio_path=SOCKET_PATH, wait_timeout=5)
@@ -162,24 +216,26 @@ def main():
     packet_count = 0
     try:
         while True:
-            packet = simulator_instance.step()
-            sio.emit("sensor:data", packet)
+            summaries = []
+            for sim in simulators.values():
+                packet = sim.step()
+                sio.emit("sensor:data", packet)
+                m = packet["metrics"]
+                tag = f"[{packet['fault']['type'].upper()}]" if packet.get("fault") else ""
+                short_id = sim.device_id.replace("MOTOR_INDUCTION_", "M").replace("PUMP_MOTOR_", "P")
+                summaries.append(
+                    f"{short_id}:{m['temperature']:4.1f}C/{m['vibration_x']:4.2f}mm/{m['rpm']:4.0f}r{tag}"
+                )
+
             packet_count += 1
-
-            m = packet["metrics"]
-            fault_tag = f" [FAULT INJECTED: {packet['fault']['type'].upper()}]" if packet.get("fault") else ""
-            print(
-                f"[{packet_count:04d}] Temp: {m['temperature']:5.1f}C | "
-                f"Vib: X={m['vibration_x']:5.2f} Y={m['vibration_y']:5.2f} Z={m['vibration_z']:5.2f} | "
-                f"Curr: {m['current']:4.1f}A | RPM: {m['rpm']:6.1f}{fault_tag}"
-            )
-
+            print(f"[{packet_count:04d}] " + " | ".join(summaries))
             time.sleep(SAMPLING_INTERVAL)
 
     except KeyboardInterrupt:
         print("\nSimulator stopped by user.")
     finally:
         sio.disconnect()
+
 
 if __name__ == "__main__":
     main()

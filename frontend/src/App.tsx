@@ -142,8 +142,20 @@ function StatusLed({
 }
 
 export default function App() {
-  const { isConnected, latestPacket, streamHistory, resetSystem, injectFault } = useWebSocket();
+  const {
+    isConnected,
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
+    packetsByDevice,
+    latestPacket,
+    streamHistory,
+    resetSystem,
+    injectFault,
+  } = useWebSocket();
   const [controlOpen, setControlOpen] = useState<boolean>(false);
+
+  const activeDevice = devices.find((d) => d.id === selectedDeviceId) ?? devices[0];
 
   const chartData = streamHistory.map((packet, idx) => ({
     name: new Date(packet.timestamp).toLocaleTimeString([], {
@@ -201,7 +213,7 @@ export default function App() {
             <Activity className="h-4 w-4" />
           </div>
           <span className="text-xs font-mono font-bold text-cyan-100 tracking-wide whitespace-nowrap">
-            MOTOR_INDUCTION_01
+            {selectedDeviceId}
           </span>
           <div
             className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
@@ -261,6 +273,96 @@ export default function App() {
       </header>
 
       <div className="flex-1 p-4 lg:p-5 pr-11 lg:pr-12 flex flex-col gap-4 max-w-[1800px] w-full mx-auto">
+        {/* ─── Multi-Motor Fleet Switcher Bar ──────────────────────────────── */}
+        <section aria-label="Multi-Motor Fleet Switcher" className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          {devices.map((dev) => {
+            const devPacket = packetsByDevice[dev.id] ?? null;
+            const devVisual = mapTelemetry(devPacket);
+            const isSelected = dev.id === selectedDeviceId;
+            const devHasPacket = devPacket !== null;
+            const devAiOffline = devHasPacket && devPacket.aiOnline === false;
+            const devAiScore =
+              devHasPacket && !devAiOffline && typeof devPacket.anomalyScore === 'number'
+                ? devPacket.anomalyScore
+                : null;
+
+            const statusDotClass = !devHasPacket
+              ? 'bg-slate-600 border-slate-500'
+              : devVisual.criticalAlarm
+              ? 'bg-rose-500 border-rose-300 shadow-[0_0_10px_rgba(244,63,94,0.95)] animate-pulse'
+              : devVisual.warningAlarm
+              ? 'bg-amber-400 border-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.85)]'
+              : 'bg-emerald-400 border-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.85)]';
+
+            const cardBorderClass = devVisual.criticalAlarm
+              ? isSelected
+                ? 'border-rose-400 bg-rose-950/55 shadow-[0_0_18px_rgba(244,63,94,0.32)]'
+                : 'border-rose-500/75 bg-rose-950/35 hover:bg-rose-950/50'
+              : devVisual.warningAlarm
+              ? isSelected
+                ? 'border-amber-400 bg-amber-950/45 shadow-[0_0_16px_rgba(245,158,11,0.25)]'
+                : 'border-amber-400/60 bg-amber-950/25 hover:bg-amber-950/40'
+              : isSelected
+              ? 'border-cyan-400 bg-[#072152]/90 shadow-[0_0_18px_rgba(34,211,238,0.22)]'
+              : 'border-cyan-400/20 bg-[#04112b]/85 hover:border-cyan-400/45 hover:bg-[#06193d]';
+
+            return (
+              <button
+                key={dev.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setSelectedDeviceId(dev.id)}
+                className={`text-left rounded-xl border px-3.5 py-2.5 transition-all cursor-pointer flex items-center justify-between gap-3 ${cardBorderClass}`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2.5 w-2.5 rounded-full border shrink-0 ${statusDotClass}`} />
+                    <span className="font-mono text-xs font-extrabold text-cyan-100 truncate">
+                      {dev.id}
+                    </span>
+                    {devVisual.criticalAlarm && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white uppercase shrink-0">
+                        FAULT
+                      </span>
+                    )}
+                    {!devVisual.criticalAlarm && devVisual.warningAlarm && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 uppercase shrink-0">
+                        WARN
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate mt-0.5">{dev.location}</div>
+                </div>
+
+                <div className="text-right font-mono shrink-0">
+                  <div
+                    className={`text-xs font-bold ${
+                      devAiOffline
+                        ? 'text-rose-400'
+                        : devVisual.criticalAlarm
+                        ? 'text-rose-300'
+                        : devVisual.warningAlarm
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {devAiOffline
+                      ? 'AI OFF'
+                      : devAiScore !== null
+                      ? `Risk ${(devAiScore * 100).toFixed(0)}%`
+                      : 'STANDBY'}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {devHasPacket
+                      ? `${devPacket.metrics.temperature.toFixed(1)}°C · ${devPacket.metrics.rpm.toFixed(0)} RPM`
+                      : '--°C · ---- RPM'}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </section>
+
         {/* ─── Explicit AI Engine Offline Banner ──────────────────────────── */}
         {isAiOffline && (
           <div className="bg-amber-950/60 border border-amber-400/75 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_0_20px_rgba(245,158,11,0.14)]">
@@ -518,7 +620,12 @@ export default function App() {
 
           {/* CENTER STAGE: 3D / 2D Digital Twin */}
           <div className="xl:col-span-6 flex flex-col">
-            <MotorViewport packet={latestPacket} connected={isConnected} />
+            <MotorViewport
+              packet={latestPacket}
+              connected={isConnected}
+              deviceId={selectedDeviceId}
+              deviceName={activeDevice?.name}
+            />
           </div>
 
           {/* RIGHT COLUMN: Live Readouts + Motor & AI Info Matrix */}
@@ -704,9 +811,15 @@ export default function App() {
                     </tr>
                     <tr>
                       <td className="py-2 px-3 font-sans text-slate-400">Rated Specs</td>
-                      <td className="py-2 px-3 text-slate-300">1.5 kW · 460V</td>
-                      <td className="py-2 px-3 text-slate-300">60 Hz · IP55</td>
-                      <td className="py-2 px-3 text-cyan-300">INDUCTION_01</td>
+                      <td className="py-2 px-3 text-slate-300">
+                        {activeDevice?.ratedPower ?? 1.5} kW · 460V
+                      </td>
+                      <td className="py-2 px-3 text-slate-300">
+                        {activeDevice?.ratedRpm ?? 1797} RPM · 60Hz
+                      </td>
+                      <td className="py-2 px-3 text-cyan-300 truncate max-w-[110px]" title={selectedDeviceId}>
+                        {selectedDeviceId}
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -716,13 +829,15 @@ export default function App() {
         </main>
 
         {/* ─── AI Neural Pipeline & Feature Extraction Inspector ───────────── */}
-        <AIFeatureInspector packet={latestPacket} />
+        <AIFeatureInspector packet={latestPacket} deviceId={selectedDeviceId} />
 
         {/* ─── Footer ────────────────────────────────────────────────────── */}
         <footer className="pt-2 pb-1 border-t border-cyan-400/20 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
           <div className="flex items-center gap-2">
             <Info className="h-3.5 w-3.5 text-cyan-400" />
-            <span>Device: MOTOR_INDUCTION_01 | Zone: Factory Floor A</span>
+            <span>
+              Device: {selectedDeviceId} | Zone: {activeDevice?.location || 'Factory Floor A'}
+            </span>
           </div>
           <div className="text-cyan-200/70">Machine Learning Anomaly Detection for Industrial IoT Systems</div>
         </footer>
@@ -791,8 +906,13 @@ export default function App() {
               </div>
 
               <div className="pt-2.5 border-t border-cyan-400/20 flex flex-col gap-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/80">
-                  Fault Injection Pad (12s)
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/80">
+                    Fault Injection (12s)
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-cyan-200 truncate">
+                    Target: {selectedDeviceId}
+                  </span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {FAULT_BUTTONS.map((btn) => (
@@ -800,7 +920,7 @@ export default function App() {
                       key={btn.type}
                       type="button"
                       disabled={!isConnected}
-                      onClick={() => injectFault(btn.type, 12)}
+                      onClick={() => injectFault(btn.type, 12, selectedDeviceId)}
                       className={`px-2 py-1.5 rounded border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${btn.toneClass}`}
                     >
                       {btn.label}
@@ -810,11 +930,19 @@ export default function App() {
                 <button
                   type="button"
                   disabled={!isConnected}
-                  onClick={() => resetSystem()}
+                  onClick={() => resetSystem(selectedDeviceId)}
                   className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[11px] font-extrabold whitespace-nowrap shadow-[0_0_12px_rgba(34,211,238,0.3)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                  Acknowledge &amp; Reset
+                  Acknowledge &amp; Reset ({selectedDeviceId.replace('MOTOR_INDUCTION_', 'M').replace('PUMP_MOTOR_', 'P')})
+                </button>
+                <button
+                  type="button"
+                  disabled={!isConnected}
+                  onClick={() => resetSystem('ALL')}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-400/35 bg-[#06193d] hover:bg-[#0b275c] text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Reset All Fleet Motors
                 </button>
               </div>
             </div>

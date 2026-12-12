@@ -1,17 +1,61 @@
 import { useEffect, useState, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
-import type { InjectedFault, SensorPacket } from '../types/iot';
+import type { InjectedFault, MotorDevice, SensorPacket } from '../types/iot';
 
 const WS_GATEWAY_URL = 'http://localhost:3001';
-const MAX_HISTORY = 40; // Maintain last 40 time-series points for realtime chart
+const MAX_HISTORY = 40; // Maintain last 40 time-series points per motor
+
+const DEFAULT_DEVICES: MotorDevice[] = [
+  {
+    id: 'MOTOR_INDUCTION_01',
+    name: 'Induction Motor — Line A, Unit 01',
+    type: 'induction_motor',
+    location: 'Factory Floor A, Zone 1',
+    ratedPower: 1.5,
+    ratedRpm: 1797,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'MOTOR_INDUCTION_02',
+    name: 'Induction Motor — Line B, Unit 02',
+    type: 'induction_motor',
+    location: 'Factory Floor B, Zone 3',
+    ratedPower: 1.5,
+    ratedRpm: 1797,
+    status: 'ACTIVE',
+  },
+  {
+    id: 'PUMP_MOTOR_01',
+    name: 'Centrifugal Pump Motor — Cooling System',
+    type: 'pump_motor',
+    location: 'Utility Room, Cooling Circuit',
+    ratedPower: 1.5,
+    ratedRpm: 1797,
+    status: 'ACTIVE',
+  },
+];
 
 export function useWebSocket() {
   const [isConnected, setIsConnected] = useState<boolean>(false);
-  const [latestPacket, setLatestPacket] = useState<SensorPacket | null>(null);
-  const [streamHistory, setStreamHistory] = useState<SensorPacket[]>([]);
+  const [devices, setDevices] = useState<MotorDevice[]>(DEFAULT_DEVICES);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('MOTOR_INDUCTION_01');
+  const [packetsByDevice, setPacketsByDevice] = useState<Record<string, SensorPacket>>({});
+  const [historyByDevice, setHistoryByDevice] = useState<Record<string, SensorPacket[]>>({});
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
+    let active = true;
+    fetch(`${WS_GATEWAY_URL}/api/devices`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: MotorDevice[] | null) => {
+        if (active && Array.isArray(data) && data.length > 0) {
+          setDevices(data);
+        }
+      })
+      .catch(() => {
+        // Fallback to DEFAULT_DEVICES when gateway is offline
+      });
+
     const socket = io(WS_GATEWAY_URL, {
       path: '/ws',
       transports: ['websocket', 'polling'],
@@ -33,37 +77,56 @@ export function useWebSocket() {
     });
 
     socket.on('dashboard:update', (packet: SensorPacket) => {
-      setLatestPacket(packet);
-      setStreamHistory((prev) => {
-        const next = [...prev, packet];
-        if (next.length > MAX_HISTORY) {
-          return next.slice(next.length - MAX_HISTORY);
-        }
-        return next;
+      const devId = packet.deviceId || 'MOTOR_INDUCTION_01';
+      setPacketsByDevice((prev) => ({
+        ...prev,
+        [devId]: packet,
+      }));
+      setHistoryByDevice((prev) => {
+        const list = prev[devId] ?? [];
+        const next = [...list, packet];
+        return {
+          ...prev,
+          [devId]: next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next,
+        };
       });
     });
 
     return () => {
+      active = false;
       socket.disconnect();
     };
   }, []);
 
-  // Send reset command through websocket directly
-  const resetSystem = () => {
+  // Send reset command for active device or entire fleet ('ALL')
+  const resetSystem = (targetDeviceId: string | 'ALL' = selectedDeviceId) => {
     if (socketRef.current) {
-      socketRef.current.emit('system:reset_request');
+      socketRef.current.emit('system:reset_request', {
+        deviceId: targetDeviceId === 'ALL' ? undefined : targetDeviceId,
+      });
     }
   };
 
-  // Trigger simulated fault directly from workstation control pad
-  const injectFault = (type: InjectedFault['type'], duration = 12) => {
+  // Trigger simulated fault directly for active or specified motor
+  const injectFault = (
+    type: InjectedFault['type'],
+    duration = 12,
+    deviceId: string = selectedDeviceId
+  ) => {
     if (socketRef.current) {
-      socketRef.current.emit('simulator:fault_command', { type, duration });
+      socketRef.current.emit('simulator:fault_command', { deviceId, type, duration });
     }
   };
+
+  const latestPacket = packetsByDevice[selectedDeviceId] ?? null;
+  const streamHistory = historyByDevice[selectedDeviceId] ?? [];
 
   return {
     isConnected,
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
+    packetsByDevice,
     latestPacket,
     streamHistory,
     resetSystem,

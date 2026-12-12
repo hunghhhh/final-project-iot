@@ -14,23 +14,29 @@ import type { SensorPacket, AlertRecord } from '../types/iot';
 
 interface AIFeatureInspectorProps {
   packet: SensorPacket | null;
+  deviceId?: string;
 }
 
-export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }) => {
+export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, deviceId }) => {
   const [activeTab, setActiveTab] = useState<'features' | 'models' | 'history'>('features');
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
   const [loadingAlerts, setLoadingAlerts] = useState<boolean>(false);
+  const [filterScope, setFilterScope] = useState<'selected' | 'all'>('selected');
 
   const isAiOffline = packet !== null && packet.aiOnline === false;
   const diag = isAiOffline ? undefined : packet?.aiDiagnostics;
   const features = diag?.features || [];
   const details = diag?.details || {};
 
-  // Fetch recent alerts from backend
+  // Fetch recent alerts from backend (scoped to active device or full fleet)
   const fetchAlerts = async () => {
     setLoadingAlerts(true);
     try {
-      const res = await fetch('http://localhost:3001/api/alerts');
+      const qs =
+        filterScope === 'selected' && deviceId
+          ? `?deviceId=${encodeURIComponent(deviceId)}`
+          : '';
+      const res = await fetch(`http://localhost:3001/api/alerts${qs}`);
       if (res.ok) {
         const data = await res.json();
         setAlerts(data);
@@ -46,7 +52,8 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
     if (activeTab === 'history') {
       fetchAlerts();
     }
-  }, [activeTab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, deviceId, filterScope]);
 
   return (
     <div id="ai-inspector" className="scada-panel rounded-xl overflow-hidden flex flex-col">
@@ -361,18 +368,44 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
         {/* ─── TAB 3: Recent AI Alert History Log ───────────────────────── */}
         {activeTab === 'history' && (
           <div id="alert-history" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
               <span>
                 Real-time audit log of critical faults captured by the AI interlock and persisted into SQLite
               </span>
-              <button
-                type="button"
-                onClick={fetchAlerts}
-                className="flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 font-semibold cursor-pointer"
-              >
-                <RefreshCw className={`h-3 w-3 ${loadingAlerts ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
+              <div className="flex items-center gap-3">
+                <div className="flex bg-[#030e26] p-0.5 rounded-md border border-cyan-400/25 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setFilterScope('selected')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      filterScope === 'selected'
+                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    Selected Motor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterScope('all')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      filterScope === 'all'
+                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    All Fleet
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchAlerts}
+                  className="flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 font-semibold cursor-pointer"
+                >
+                  <RefreshCw className={`h-3 w-3 ${loadingAlerts ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-lg border border-cyan-400/20 bg-[#04112b] max-h-72">
@@ -380,6 +413,7 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                 <thead className="bg-[#061c44] text-cyan-300 font-semibold uppercase tracking-wider text-[11px] border-b border-cyan-400/25 sticky top-0">
                   <tr>
                     <th className="py-2.5 px-4">Timestamp</th>
+                    <th className="py-2.5 px-4">Device</th>
                     <th className="py-2.5 px-4">Severity</th>
                     <th className="py-2.5 px-4">AI Model</th>
                     <th className="py-2.5 px-4">Anomaly Score</th>
@@ -393,6 +427,9 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                       <tr key={alert.id} className="hover:bg-cyan-950/35">
                         <td className="py-2.5 px-4 text-slate-400 font-sans whitespace-nowrap">
                           {new Date(alert.createdAt).toLocaleTimeString()}
+                        </td>
+                        <td className="py-2.5 px-4 text-cyan-200 font-semibold whitespace-nowrap">
+                          {alert.deviceId}
                         </td>
                         <td className="py-2.5 px-4 font-sans">
                           <span
@@ -421,7 +458,7 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet }
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400 font-sans">
+                      <td colSpan={7} className="py-8 text-center text-slate-400 font-sans">
                         {loadingAlerts
                           ? 'Fetching alert records...'
                           : 'No critical anomaly alerts logged yet. System operating within nominal bounds.'}

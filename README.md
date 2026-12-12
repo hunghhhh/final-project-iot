@@ -200,8 +200,10 @@ python inject_fault.py --type critical
 
 - [x] **7. Strict AI Inference & Explicit `AI OFFLINE` Mode (`simulator/main.py`, `backend/src/index.ts`, `frontend/`):** Removed synthetic `anomalyScore` from Edge simulator; Gateway sets `aiOnline: false` with zero fallback when FastAPI (`:8000`) is offline, and Dashboard displays explicit `AI ENGINE OFFLINE (:8000)` banners and badges.
 
+- [x] **8. Multi-Motor Fleet Switcher (`simulator/`, `backend/`, `frontend/`):** Simultaneous `2 Hz` streaming for 3 CWRU-calibrated motors (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`) with isolated per-motor chart buffers, per-device CLI/UI fault injection & reset (`--device`), live cross-fleet health switcher cards, and `Selected Motor` / `All Fleet` Alert History filtering.
+
 ### Next Planned Enhancements & Fixes
-- [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation, Multi-Motor Fleet Switcher (using the 3 seeded DB devices), and PDF Maintenance Work Order export.
+- [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation and PDF Maintenance Work Order export.
 - [ ] **Cybersecurity Layer (`ADR-004`):** AI WAF middleware (Isolation Forest + TF-IDF/Logistic Regression logging to `SecurityEvent`) and WebSocket token/rate-limit protection.
 
 ---

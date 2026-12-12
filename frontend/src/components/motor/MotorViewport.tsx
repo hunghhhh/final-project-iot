@@ -7,6 +7,8 @@ import { MotorCutaway2D } from './MotorCutaway2D';
 interface MotorViewportProps {
   packet: SensorPacket | null;
   connected: boolean;
+  deviceId?: string;
+  deviceName?: string;
 }
 
 const PHASES = [
@@ -15,7 +17,7 @@ const PHASES = [
   { label: 'Phase W', className: 'bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.6)]' },
 ];
 
-export function MotorViewport({ packet, connected }: MotorViewportProps) {
+export function MotorViewport({ packet, connected, deviceId, deviceName }: MotorViewportProps) {
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const containerRef = useRef<HTMLDivElement>(null);
   const packetRef = useRef<SensorPacket | null>(packet);
@@ -41,10 +43,10 @@ export function MotorViewport({ packet, connected }: MotorViewportProps) {
       <div className="scada-header-bar px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-cyan-200 tracking-wide">
-            3-Phase Induction Motor — Live Digital Twin
+            3-Phase Induction Motor &mdash; {deviceId || 'MOTOR_INDUCTION_01'}
           </h2>
           <p className="text-[11px] text-slate-400">
-            Live shaft velocity, stator thermal state, bearing shock, and 3-phase current flow
+            {deviceName || 'Live shaft velocity, stator thermal state, bearing shock, and 3-phase current flow'}
           </p>
         </div>
 

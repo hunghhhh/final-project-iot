@@ -1,11 +1,10 @@
 """
-CLI Tool: Inject Physical Anomalies into Running Motor IoT Simulator
+CLI Tool: Inject Physical Anomalies into Running Multi-Motor IoT Simulator
 Usage:
-  python inject_fault.py --type spike      (Instant bearing vibration burst)
-  python inject_fault.py --type drift      (Gradual overheating / dry friction)
-  python inject_fault.py --type jam        (Mechanical jamming / current surge)
-  python inject_fault.py --type flatline   (Sensor hardware failure / cable disconnect)
-  python inject_fault.py --type critical   (Catastrophic multi-channel failure)
+  python inject_fault.py --type spike --device MOTOR_INDUCTION_01
+  python inject_fault.py --type drift --device MOTOR_INDUCTION_02
+  python inject_fault.py --type jam --device PUMP_MOTOR_01
+  python inject_fault.py --type critical --device ALL
 """
 
 import argparse
@@ -16,19 +15,26 @@ import socketio
 SERVER_URL = "http://localhost:3001"
 SOCKET_PATH = "/ws"
 
+
 def main():
     parser = argparse.ArgumentParser(description="Inject anomaly into IoT Motor System")
     parser.add_argument(
         "--type",
         choices=["spike", "drift", "jam", "flatline", "critical"],
         default="critical",
-        help="Type of industrial fault to inject"
+        help="Type of industrial fault to inject",
     )
     parser.add_argument(
         "--duration",
         type=int,
         default=12,
-        help="Duration of the fault in seconds (default: 12)"
+        help="Duration of the fault in seconds (default: 12)",
+    )
+    parser.add_argument(
+        "--device",
+        choices=["MOTOR_INDUCTION_01", "MOTOR_INDUCTION_02", "PUMP_MOTOR_01", "ALL"],
+        default="MOTOR_INDUCTION_01",
+        help="Target motor ID in the fleet (default: MOTOR_INDUCTION_01)",
     )
     args = parser.parse_args()
 
@@ -44,21 +50,27 @@ def main():
     print("=" * 60)
     print(" INDUSTRIAL IOT FAULT INJECTION CONTROLLER")
     print("=" * 60)
+    print(f">> Target Device:     {args.device}")
     print(f">> Target Fault Type: {args.type.upper()}")
     print(f">> Duration:          {args.duration} seconds")
 
     # Emit fault command to backend, backend broadcasts to simulator & web
-    sio.emit("simulator:fault_command", {
-        "type": args.type,
-        "duration": args.duration
-    })
+    sio.emit(
+        "simulator:fault_command",
+        {
+            "deviceId": args.device,
+            "type": args.type,
+            "duration": args.duration,
+        },
+    )
     time.sleep(0.35)
 
-    print(f">> Command dispatched successfully to IoT Gateway!")
+    print(">> Command dispatched successfully to IoT Gateway!")
     print(">> Watch your Web Dashboard update in real-time.")
     print("=" * 60)
 
     sio.disconnect()
+
 
 if __name__ == "__main__":
     main()
