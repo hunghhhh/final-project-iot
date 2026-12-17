@@ -202,6 +202,7 @@ python inject_fault.py --type critical
 
 - [x] **8. Multi-Motor Fleet Switcher (`simulator/`, `backend/`, `frontend/`):** Simultaneous `2 Hz` streaming for 3 CWRU-calibrated motors (`MOTOR_INDUCTION_01`, `MOTOR_INDUCTION_02`, `PUMP_MOTOR_01`) with isolated per-motor chart buffers, per-device CLI/UI fault injection & reset (`--device`), live cross-fleet health switcher cards, and `Selected Motor` / `All Fleet` Alert History filtering.
 - [x] **9. OT Security Lite & WAF Audit Layer (`backend/src/security.ts`, `Security Log` tab):** Constant-time token authentication on OT reset & fault injection commands, HTTP/WebSocket sliding-window rate limiting, SQLi/XSS/path-traversal WAF inspection persisting blocked attempts to SQLite `security_events` (`GET /api/security/events`), and live `Security Log` tab in SCADA UI.
+- [x] **10. Trained Model Weights & Benchmark Inspector (`Model & Weights` tab):** Exposes live in-memory model inspection (`GET /api/ai/model-info`) on the SCADA Web UI: serialized artifact cards, 16-bin LSTM weight histogram (`3,814` params), `6 × 16` `output_layer.weight` heatmap, 10-layer tensor stats, Isolation Forest feature split share (`9,383` splits across `150` trees), and CWRU + 8-scenario benchmark tables.
 
 ### Next Planned Enhancements & Fixes
 - [ ] **Predictive Extensions (Optional):** Health Index (`%`) & RUL estimation and PDF Maintenance Work Order export.

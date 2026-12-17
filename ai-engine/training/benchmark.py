@@ -9,6 +9,7 @@ using exact production inference logic from ai-engine/api/main.py across:
 """
 
 from collections import deque
+import json
 import math
 import os
 import random
@@ -648,11 +649,58 @@ Each scenario is evaluated against its corresponding healthy baseline (`190` uns
     with open(report_file, "w", encoding="utf-8") as f:
         f.write(report_md)
 
+    def _cwru_summary(m: dict) -> dict:
+        return {
+            "accuracy": round(m["accuracy"] * 100, 2),
+            "precision": round(m["precision"] * 100, 2),
+            "recall": round(m["recall"] * 100, 2),
+            "f1": round(m["f1"] * 100, 2),
+            "fpr": round(m["fpr"] * 100, 2),
+            "tp": int(m["tp"]),
+            "fp": int(m["fp"]),
+            "tn": int(m["tn"]),
+            "fn": int(m["fn"]),
+        }
+
+    summary_payload = {
+        "generated_on": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "cwru_samples": int(len(y_cwru)),
+        "cwru_normal_samples": int(len(scores_normal)),
+        "iso_threshold": round(scorer.iso_threshold, 4),
+        "lstm_threshold": round(lstm_threshold, 4),
+        "cwru": {
+            "isolation_forest": _cwru_summary(cwru_iso_metrics),
+            "lstm_autoencoder": _cwru_summary(cwru_lstm_metrics),
+            "dual_tier_ensemble": _cwru_summary(cwru_ens_metrics),
+        },
+        "latency_ms": {k: round(float(v), 2) for k, v in latency_stats.items()},
+        "per_fault": [
+            {
+                "fault_name": str(r["fault_name"]),
+                "source": str(r["source"]),
+                "n_fault": int(r["n_fault"]),
+                "if_f1": round(float(r["if_f1"]), 1),
+                "lstm_f1": round(float(r["lstm_f1"]), 1),
+                "ens_precision": round(float(r["ens_precision"]), 1),
+                "ens_recall": round(float(r["ens_recall"]), 1),
+                "ens_f1": round(float(r["ens_f1"]), 1),
+                "mean_score": round(float(r["mean_score"]), 1),
+                "delay_steps": str(r["delay_steps"]),
+                "delay_sec": str(r["delay_sec"]),
+            }
+            for r in per_fault_rows
+        ],
+    }
+    summary_file = os.path.join(models_dir, "benchmark_summary.json")
+    with open(summary_file, "w", encoding="utf-8") as f:
+        json.dump(summary_payload, f, indent=2)
+
     print(f"  -> Saved {cm_path}")
     print(f"  -> Saved {compare_path}")
     print(f"  -> Saved {per_fault_path}")
     print(f"  -> Saved {lat_path}")
     print(f"  -> Generated {report_file}")
+    print(f"  -> Exported {summary_file}")
     print("\n" + "=" * 72)
     print("  ALL BENCHMARK ARTIFACTS GENERATED SUCCESSFULLY!")
     print("=" * 72)

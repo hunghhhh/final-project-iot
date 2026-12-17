@@ -6,6 +6,7 @@ Dual-Tier Machine Learning Engine for Industrial Motor Telemetry:
 Trained on official CWRU (Case Western Reserve University) Bearing Dataset.
 """
 
+import json
 import os
 import time
 from collections import deque
@@ -105,6 +106,9 @@ iso_model = None
 lstm_model = None
 iso_threshold: float = -0.5509
 lstm_threshold: float = 0.95665
+cached_model_info: Optional[dict] = None
+
+FEATURE_NAMES = ["temperature", "vibration_x", "vibration_y", "vibration_z", "current", "rpm"]
 
 # Calibration baselines for Isolation Forest on CWRU
 ISO_MIN_BASELINE = -0.7541
@@ -114,9 +118,145 @@ ISO_MAX_BASELINE = -0.3737
 device_buffers: Dict[str, deque] = {}
 
 
+def build_model_info() -> dict:
+    """Inspect serialized artifacts, learned statistics, IF tree splits, and LSTM weights."""
+    artifacts = []
+    for fname, fmt, role in [
+        ("scaler.joblib", "scikit-learn Joblib", "6-channel Z-score normalization baseline (CWRU normal)"),
+        ("isolation_forest.joblib", "scikit-learn IsolationForest", "Single-point shock & impact detector (150 trees)"),
+        ("lstm_autoencoder.pt", "PyTorch State Dict", "10-step temporal sequence reconstructor (16-dim latent)"),
+    ]:
+        fpath = os.path.join(MODELS_DIR, fname)
+        size_kb = round(os.path.getsize(fpath) / 1024.0, 2) if os.path.exists(fpath) else 0.0
+        artifacts.append({"filename": fname, "size_kb": size_kb, "format": fmt, "role": role})
+
+    scaler_features = []
+    for idx, fname in enumerate(FEATURE_NAMES):
+        scaler_features.append({
+            "name": fname,
+            "mean": round(float(scaler.mean_[idx]), 4),
+            "std": round(float(scaler.scale_[idx]), 4),
+        })
+
+    depths = [int(est.get_depth()) for est in iso_model.estimators_]
+    node_counts = [int(est.tree_.node_count) for est in iso_model.estimators_]
+    split_counts = np.zeros(len(FEATURE_NAMES), dtype=int)
+    for est in iso_model.estimators_:
+        feat_arr = est.tree_.feature
+        for f_idx in feat_arr[feat_arr >= 0]:
+            split_counts[int(f_idx)] += 1
+    internal_splits = int(split_counts.sum())
+
+    feature_splits = [
+        {
+            "feature": FEATURE_NAMES[idx],
+            "count": int(split_counts[idx]),
+            "pct": round(float(split_counts[idx]) / max(internal_splits, 1) * 100.0, 2),
+        }
+        for idx in range(len(FEATURE_NAMES))
+    ]
+    sample_root_splits = [
+        {
+            "tree_idx": idx,
+            "feature": FEATURE_NAMES[int(iso_model.estimators_[idx].tree_.feature[0])],
+            "z_threshold": round(float(iso_model.estimators_[idx].tree_.threshold[0]), 4),
+        }
+        for idx in range(min(6, len(iso_model.estimators_)))
+    ]
+
+    state = lstm_model.state_dict()
+    layers = []
+    all_weights = []
+    total_params = 0
+    for name, tensor in state.items():
+        arr = tensor.detach().cpu().numpy()
+        flat = arr.ravel()
+        all_weights.append(flat)
+        n_params = int(tensor.numel())
+        total_params += n_params
+        layers.append({
+            "name": name,
+            "shape": [int(s) for s in arr.shape],
+            "params": n_params,
+            "min": round(float(flat.min()), 4),
+            "max": round(float(flat.max()), 4),
+            "mean": round(float(flat.mean()), 4),
+            "std": round(float(flat.std()), 4),
+            "l2_norm": round(float(np.linalg.norm(flat)), 4),
+        })
+
+    concat_w = np.concatenate(all_weights) if all_weights else np.array([0.0])
+    hist_counts, bin_edges = np.histogram(concat_w, bins=16)
+    weight_histogram = [
+        {
+            "bin_label": f"{float(bin_edges[i]):+.2f}",
+            "bin_start": round(float(bin_edges[i]), 4),
+            "bin_end": round(float(bin_edges[i + 1]), 4),
+            "count": int(hist_counts[i]),
+        }
+        for i in range(len(hist_counts))
+    ]
+
+    out_w = state["output_layer.weight"].detach().cpu().numpy()
+    output_weight_matrix = {
+        "rows": FEATURE_NAMES,
+        "cols": [f"z{i}" for i in range(int(out_w.shape[1]))],
+        "values": [[round(float(val), 4) for val in row] for row in out_w],
+    }
+
+    benchmark_data = None
+    bench_path = os.path.join(MODELS_DIR, "benchmark_summary.json")
+    if os.path.exists(bench_path):
+        try:
+            with open(bench_path, "r", encoding="utf-8") as bf:
+                benchmark_data = json.load(bf)
+        except Exception:
+            benchmark_data = None
+
+    return {
+        "dataset": "CWRU Bearing Data Center (Case Western Reserve University, USA)",
+        "artifacts": artifacts,
+        "scaler": {
+            "n_samples_seen": int(scaler.n_samples_seen_),
+            "features": scaler_features,
+        },
+        "isolation_forest": {
+            "n_estimators": int(iso_model.n_estimators),
+            "max_samples": int(iso_model.max_samples_),
+            "contamination": float(iso_model.contamination),
+            "offset": round(float(iso_model.offset_), 6),
+            "total_nodes": int(sum(node_counts)),
+            "internal_splits": internal_splits,
+            "depth_min": min(depths),
+            "depth_mean": round(float(np.mean(depths)), 2),
+            "depth_max": max(depths),
+            "feature_splits": feature_splits,
+            "sample_root_splits": sample_root_splits,
+        },
+        "lstm_autoencoder": {
+            "seq_len": int(lstm_model.seq_len),
+            "n_features": int(lstm_model.n_features),
+            "embedding_dim": 16,
+            "total_params": total_params,
+            "saved_threshold": round(float(lstm_threshold), 4),
+            "effective_threshold": round(float(max(lstm_threshold, 5.0)), 4),
+            "weight_summary": {
+                "min": round(float(concat_w.min()), 4),
+                "max": round(float(concat_w.max()), 4),
+                "mean": round(float(concat_w.mean()), 4),
+                "std": round(float(concat_w.std()), 4),
+            },
+            "layers": layers,
+            "weight_histogram": weight_histogram,
+            "output_weight_matrix": output_weight_matrix,
+        },
+        "benchmark": benchmark_data,
+    }
+
+
 @app.on_event("startup")
 def load_models():
-    global scaler, iso_model, lstm_model, iso_threshold, lstm_threshold
+    global scaler, iso_model, lstm_model, iso_threshold, lstm_threshold, cached_model_info
     print("[AI-ENGINE] Loading serialized models from:", MODELS_DIR)
 
     scaler_path = os.path.join(MODELS_DIR, "scaler.joblib")
@@ -139,6 +279,7 @@ def load_models():
     lstm_model.load_state_dict(lstm_chk["model_state_dict"])
     lstm_model.eval()
     lstm_threshold = float(lstm_chk.get("threshold", 0.95665))
+    cached_model_info = build_model_info()
 
     print(
         f"[AI-ENGINE] Models loaded successfully! IF Offset: {iso_threshold:.5f} | LSTM Threshold: {lstm_threshold:.5f}"
@@ -160,6 +301,14 @@ def health_check():
         },
         "dataset": "CWRU Bearing Data Center (Case Western Reserve University, USA)",
     }
+
+
+@app.get("/api/model-info")
+def get_model_info():
+    """Return learned model parameters, LSTM layer weight stats, IF tree splits, and benchmark summary."""
+    if cached_model_info is None:
+        raise HTTPException(status_code=503, detail="Models are not loaded yet.")
+    return cached_model_info
 
 
 @app.post("/api/reset")

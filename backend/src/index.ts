@@ -345,6 +345,23 @@ async function bootstrap() {
     };
   });
 
+  // Proxy trained model hyperparameters, IF splits, LSTM layer weights & benchmark metrics
+  fastify.get("/api/ai/model-info", async (_request, reply) => {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2000);
+      const res = await fetch(`${AI_ENGINE_URL}/api/model-info`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        return { aiOnline: true, ...data };
+      }
+      return reply.code(503).send({ aiOnline: false, error: `AI Engine returned ${res.status}` });
+    } catch {
+      return reply.code(503).send({ aiOnline: false, error: "AI Engine offline (:8000)" });
+    }
+  });
+
   // Protected emergency reset endpoint (requires x-scada-token)
   fastify.post("/api/emergency/reset", async (request, reply) => {
     const token = request.headers["x-scada-token"];

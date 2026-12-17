@@ -1,0 +1,156 @@
+{
+  "generated_on": "2026-12-17 16:20:34",
+  "cwru_samples": 1133,
+  "cwru_normal_samples": 190,
+  "iso_threshold": -0.5509,
+  "lstm_threshold": 0.9567,
+  "cwru": {
+    "isolation_forest": {
+      "accuracy": 99.91,
+      "precision": 99.89,
+      "recall": 100.0,
+      "f1": 99.95,
+      "fpr": 0.53,
+      "tp": 943,
+      "fp": 1,
+      "tn": 189,
+      "fn": 0
+    },
+    "lstm_autoencoder": {
+      "accuracy": 100.0,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0,
+      "fpr": 0.0,
+      "tp": 943,
+      "fp": 0,
+      "tn": 190,
+      "fn": 0
+    },
+    "dual_tier_ensemble": {
+      "accuracy": 99.91,
+      "precision": 99.89,
+      "recall": 100.0,
+      "f1": 99.95,
+      "fpr": 0.53,
+      "tp": 943,
+      "fp": 1,
+      "tn": 189,
+      "fn": 0
+    }
+  },
+  "latency_ms": {
+    "if_mean": 8.84,
+    "if_p95": 10.41,
+    "lstm_mean": 0.49,
+    "lstm_p95": 0.76,
+    "ens_mean": 10.44,
+    "ens_p95": 12.63
+  },
+  "per_fault": [
+    {
+      "fault_name": "CWRU Inner Race (105.mat)",
+      "source": "CWRU Real .mat",
+      "n_fault": 470,
+      "if_f1": 99.9,
+      "lstm_f1": 100.0,
+      "ens_precision": 99.8,
+      "ens_recall": 100.0,
+      "ens_f1": 99.9,
+      "mean_score": 99.0,
+      "delay_steps": "Pre-segmented",
+      "delay_sec": "N/A"
+    },
+    {
+      "fault_name": "CWRU Outer Race (130.mat)",
+      "source": "CWRU Real .mat",
+      "n_fault": 473,
+      "if_f1": 99.9,
+      "lstm_f1": 100.0,
+      "ens_precision": 99.8,
+      "ens_recall": 100.0,
+      "ens_f1": 99.9,
+      "mean_score": 99.0,
+      "delay_steps": "Pre-segmented",
+      "delay_sec": "N/A"
+    },
+    {
+      "fault_name": "Bearing Scratch (spike)",
+      "source": "Simulated 2 Hz Stream",
+      "n_fault": 40,
+      "if_f1": 100.0,
+      "lstm_f1": 100.0,
+      "ens_precision": 100.0,
+      "ens_recall": 100.0,
+      "ens_f1": 100.0,
+      "mean_score": 99.0,
+      "delay_steps": "Step 1",
+      "delay_sec": "0.5 s"
+    },
+    {
+      "fault_name": "Winding Overheat (drift)",
+      "source": "Simulated 2 Hz Stream",
+      "n_fault": 40,
+      "if_f1": 62.1,
+      "lstm_f1": 93.3,
+      "ens_precision": 100.0,
+      "ens_recall": 92.5,
+      "ens_f1": 96.1,
+      "mean_score": 91.4,
+      "delay_steps": "Step 3",
+      "delay_sec": "1.5 s"
+    },
+    {
+      "fault_name": "Mechanical Jam (jam)",
+      "source": "Simulated 2 Hz Stream",
+      "n_fault": 40,
+      "if_f1": 100.0,
+      "lstm_f1": 100.0,
+      "ens_precision": 100.0,
+      "ens_recall": 100.0,
+      "ens_f1": 100.0,
+      "mean_score": 99.0,
+      "delay_steps": "Step 1",
+      "delay_sec": "0.5 s"
+    },
+    {
+      "fault_name": "Sensor Disconnect (flatline)",
+      "source": "Simulated 2 Hz Stream",
+      "n_fault": 40,
+      "if_f1": 100.0,
+      "lstm_f1": 100.0,
+      "ens_precision": 100.0,
+      "ens_recall": 100.0,
+      "ens_f1": 100.0,
+      "mean_score": 99.0,
+      "delay_steps": "Step 1",
+      "delay_sec": "0.5 s"
+    },
+    {
+      "fault_name": "Multi-Point Failure (critical)",
+      "source": "Simulated 2 Hz Stream",
+      "n_fault": 40,
+      "if_f1": 100.0,
+      "lstm_f1": 100.0,
+      "ens_precision": 100.0,
+      "ens_recall": 100.0,
+      "ens_f1": 100.0,
+      "mean_score": 99.0,
+      "delay_steps": "Step 1",
+      "delay_sec": "0.5 s"
+    },
+    {
+      "fault_name": "Transient Micro-Shock (1-frame)",
+      "source": "Simulated 1-Frame Impulse",
+      "n_fault": 20,
+      "if_f1": 100.0,
+      "lstm_f1": 0.0,
+      "ens_precision": 100.0,
+      "ens_recall": 100.0,
+      "ens_f1": 100.0,
+      "mean_score": 87.4,
+      "delay_steps": "Step 1",
+      "delay_sec": "0.5 s"
+    }
+  ]
+}

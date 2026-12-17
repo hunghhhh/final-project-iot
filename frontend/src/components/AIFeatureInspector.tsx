@@ -11,8 +11,10 @@ import {
   WifiOff,
   ShieldAlert,
   ShieldCheck,
+  BarChart3,
 } from 'lucide-react';
 import type { SensorPacket, AlertRecord, SecurityEventRecord } from '../types/iot';
+import { ModelWeightsPanel } from './ModelWeightsPanel';
 
 interface AIFeatureInspectorProps {
   packet: SensorPacket | null;
@@ -20,7 +22,7 @@ interface AIFeatureInspectorProps {
 }
 
 export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, deviceId }) => {
-  const [activeTab, setActiveTab] = useState<'features' | 'models' | 'history' | 'security'>('features');
+  const [activeTab, setActiveTab] = useState<'features' | 'models' | 'weights' | 'history' | 'security'>('features');
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
   const [loadingAlerts, setLoadingAlerts] = useState<boolean>(false);
   const [filterScope, setFilterScope] = useState<'selected' | 'all'>('selected');
@@ -135,6 +137,18 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, 
             >
               <Layers className="h-3.5 w-3.5" />
               Dual-Model State
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('weights')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md transition-all cursor-pointer ${
+                activeTab === 'weights'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 shadow-[0_0_10px_rgba(34,211,238,0.18)]'
+                  : 'hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Model &amp; Weights
             </button>
             <button
               type="button"
@@ -406,7 +420,10 @@ export const AIFeatureInspector: React.FC<AIFeatureInspectorProps> = ({ packet, 
           </div>
         )}
 
-        {/* ─── TAB 3: Recent AI Alert History Log ───────────────────────── */}
+        {/* ─── TAB 3: Model & Weights + Benchmark Evaluation ───────────── */}
+        {activeTab === 'weights' && <ModelWeightsPanel isAiOffline={isAiOffline} />}
+
+        {/* ─── TAB 4: Recent AI Alert History Log ───────────────────────── */}
         {activeTab === 'history' && (
           <div id="alert-history" className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">

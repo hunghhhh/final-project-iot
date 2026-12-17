@@ -1,7 +1,7 @@
 # Scientific Benchmark Report: Industrial Motor Anomaly Detection
 
 **Thesis:** Smart Predictive Maintenance System for Industrial Motors Using Machine Learning and Real-Time Telemetry  
-**Generated On:** 2026-12-13 04:51:16  
+**Generated On:** 2026-12-17 16:20:34  
 **Inference Parity:** Evaluated using exact production scoring logic from `ai-engine/api/main.py` (`isAnomaly >= 0.65`, calibrated IF `offset_ = -0.5509`, LSTM `threshold = 0.9567`)  
 **Evaluation Dataset:** 1,133 contiguous CWRU Bearing samples (190 unseen Normal + 470 Inner Race Fault + 473 Outer Race Fault) plus 6 simulated fault scenarios (200 healthy baseline steps + 5 continuous fault streams of 40 steps after 15 healthy warmup steps + 20 single-frame transient micro-shock trials)
 
@@ -18,7 +18,7 @@
 | **Recall (Sensitivity)** | 100.00% | 100.00% | **100.00%** | Catches bearing damage without missing failures |
 | **F1-Score** | 99.95% | 100.00% | **99.95%** | Balanced harmonic detection performance |
 | **False Positive Rate (FPR)** | 0.53% (1/190) | 0.00% (0/190) | **0.53% (1/190)** | Normal samples falsely flagged as faults |
-| **Mean / P95 Latency** | 9.12 / 10.87 ms | 0.53 / 0.70 ms | **10.89 / 12.90 ms** | Real-time budget: `< 500 ms` (`2 Hz`) |
+| **Mean / P95 Latency** | 8.84 / 10.41 ms | 0.49 / 0.76 ms | **10.44 / 12.63 ms** | Real-time budget: `< 500 ms` (`2 Hz`) |
 
 ![Confusion Matrices](confusion_matrices.png)
 
@@ -49,8 +49,8 @@ Each scenario is evaluated against its corresponding healthy baseline (`190` uns
 
 ![Latency Distribution](latency_distribution.png)
 
-* **Full Dual-Tier Pipeline (Scaler + Isolation Forest + LSTM + Safety Envelope):** Mean **10.89 ms** (P95 **12.90 ms**), consuming under **2.6%** of the 500 ms (`2 Hz`) telemetry interval.
-* **Why LSTM Autoencoder (0.53 ms) is faster than Isolation Forest (9.12 ms) per packet:** For single-packet inference (`batch = 1`), scikit-learn's `IsolationForest` incurs tree-traversal Python/Cython dispatch overhead across 150 decision trees, whereas the compact PyTorch 1-layer LSTM (`hidden_size = 16`, `seq_len = 10`) executes fused native CPU tensor matrix operations in `< 1.5 ms`.
+* **Full Dual-Tier Pipeline (Scaler + Isolation Forest + LSTM + Safety Envelope):** Mean **10.44 ms** (P95 **12.63 ms**), consuming under **2.5%** of the 500 ms (`2 Hz`) telemetry interval.
+* **Why LSTM Autoencoder (0.49 ms) is faster than Isolation Forest (8.84 ms) per packet:** For single-packet inference (`batch = 1`), scikit-learn's `IsolationForest` incurs tree-traversal Python/Cython dispatch overhead across 150 decision trees, whereas the compact PyTorch 1-layer LSTM (`hidden_size = 16`, `seq_len = 10`) executes fused native CPU tensor matrix operations in `< 1.5 ms`.
 
 ---
 
